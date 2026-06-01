@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.ndimage import generic_filter
-from scipy.stats import binom, pearsonr
+from scipy.stats import binom
 from PIL import Image
 
 
@@ -47,23 +47,24 @@ def detect(img, r=20, w=7):
     print("fft2...")
     S = spectrum(res)
 
-    n_patches = (N1 // ph) * (N2 // pw)
     n_tests = N1 - 2 * r - 1
     scores = {}
 
     print(f"corrélations sur {n_tests} distances...")
     for d in range(r + 1, N1 - r - 1):
         k = 0
+        n_valid = 0 
+        
         for i in range(0, N1 - ph + 1, ph):
             for j in range(0, N2 - pw + 1, pw):
                 Pi = S[i:i+ph, j:j+pw]
 
-                # corrélation de Pi avec son patch décalé de d
                 if i + d + ph > N1:
                     continue
+                
+                n_valid += 1 
                 rho_d = pcc(Pi, S[i+d:i+d+ph, j:j+pw])
 
-                # est-ce le max dans le voisinage [-r, r] autour de d ?
                 neighbors = []
                 for delta in range(-r, r + 1):
                     if delta == 0:
@@ -75,7 +76,7 @@ def detect(img, r=20, w=7):
                 if neighbors and rho_d >= max(neighbors):
                     k += 1
 
-        scores[d] = nfa(k, n_patches, r, n_tests)
+        scores[d] = nfa(k, n_valid, r, n_tests)
 
     return scores, res, S
 
@@ -105,8 +106,8 @@ if __name__ == '__main__':
     d_exp = M % N       # 512 mod 665 = 512, ou N - 512 = 153
 
     rng = np.random.default_rng(42)
-    orig = rng.integers(0, 256, (M, M), dtype=np.uint8) ### rechantillonage
-    #orig = rng.integers(0, 256, (665, 665), dtype=np.uint8) ### non réchantilloné
+    #orig = rng.integers(0, 256, (M, M), dtype=np.uint8) ### rechantillonage
+    orig = rng.integers(0, 256, (665, 665), dtype=np.uint8) ### non réchantilloné
     resampled = np.array(Image.fromarray(orig).resize((N, N), Image.BICUBIC))
 
     print(f"image {orig.shape} -> {resampled.shape}, d attendu = {d_exp} ou {N - d_exp}")
