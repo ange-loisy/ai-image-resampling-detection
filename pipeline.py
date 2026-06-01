@@ -35,8 +35,59 @@ def nfa(k, n, r, n_tests):
     p0 = 1.0 / (2 * r + 1)
     return n_tests * binom.sf(k - 1, n, p0)
 
+def detect_axis(S, N1, N2, ph, pw, r, axis='vertical'):
+    if axis == 'vertical':
+        n_tests = N1 - 2 * r - 1
+        d_range = range(r + 1, N1 - r - 1)
+    else:
+        n_tests = N2 - 2 * r - 1
+        d_range = range(r + 1, N2 - r - 1)
+
+    scores = {}
+
+    for d in d_range:
+        k = 0
+        n_valid = 0
+
+        for i in range(0, N1 - ph + 1, ph):
+            for j in range(0, N2 - pw + 1, pw):
+                Pi = S[i:i+ph, j:j+pw]
+
+                if axis == 'vertical':
+                    if i + d + ph > N1:
+                        continue
+                    Qi = S[i+d:i+d+ph, j:j+pw]
+                    neighbors = []
+                    for delta in range(-r, r + 1):
+                        if delta == 0:
+                            continue
+                        i2 = i + d + delta
+                        if 0 <= i2 and i2 + ph <= N1:
+                            neighbors.append(pcc(Pi, S[i2:i2+ph, j:j+pw]))
+                else:
+                    if j + d + pw > N2:
+                        continue
+                    Qi = S[i:i+ph, j+d:j+d+pw]
+                    neighbors = []
+                    for delta in range(-r, r + 1):
+                        if delta == 0:
+                            continue
+                        j2 = j + d + delta
+                        if 0 <= j2 and j2 + pw <= N2:
+                            neighbors.append(pcc(Pi, S[i:i+ph, j2:j2+pw]))
+
+                n_valid += 1
+                rho_d = pcc(Pi, Qi)
+
+                if neighbors and rho_d >= max(neighbors):
+                    k += 1
+
+        scores[d] = nfa(k, n_valid, r, n_tests)
+
+    return scores
 
 #Pipeline 
+
 def detect(img, r=20, w=7):
     N1, N2 = img.shape
     ph, pw = N1 // 10, N2 // 10
@@ -47,50 +98,29 @@ def detect(img, r=20, w=7):
     print("fft2...")
     S = spectrum(res)
 
-    n_tests = N1 - 2 * r - 1
-    scores = {}
+    print("détection axe vertical...")
+    scores_v = detect_axis(S, N1, N2, ph, pw, r, axis='vertical')
 
-    print(f"corrélations sur {n_tests} distances...")
-    for d in range(r + 1, N1 - r - 1):
-        k = 0
-        n_valid = 0 
-        
-        for i in range(0, N1 - ph + 1, ph):
-            for j in range(0, N2 - pw + 1, pw):
-                Pi = S[i:i+ph, j:j+pw]
+    print("détection axe horizontal...")
+    scores_h = detect_axis(S, N1, N2, ph, pw, r, axis='horizontal')
 
-                if i + d + ph > N1:
-                    continue
-                
-                n_valid += 1 
-                rho_d = pcc(Pi, S[i+d:i+d+ph, j:j+pw])
-
-                neighbors = []
-                for delta in range(-r, r + 1):
-                    if delta == 0:
-                        continue
-                    i2 = i + d + delta
-                    if 0 <= i2 and i2 + ph <= N1:
-                        neighbors.append(pcc(Pi, S[i2:i2+ph, j:j+pw]))
-
-                if neighbors and rho_d >= max(neighbors):
-                    k += 1
-
-        scores[d] = nfa(k, n_valid, r, n_tests)
-
-    return scores, res, S
+    return scores_v, scores_h, res, S
 
 
 # Debug / visualisation
-def plot_nfa(scores, d_expected=None):
+def plot_nfa(scores, d_expected=None, title=''):
     ds = sorted(scores)
     plt.figure(figsize=(12, 4))
     plt.semilogy(ds, [scores[d] for d in ds], lw=0.8)
     plt.axhline(1.0, color='r', ls='--', label='ε=1')
     if d_expected:
         plt.axvline(d_expected, color='g', ls=':', label=f'd={d_expected}')
-    plt.xlabel('d'); plt.ylabel('NFA'); plt.legend(); plt.tight_layout(); plt.show()
-
+    plt.xlabel('d')
+    plt.ylabel('NFA')
+    plt.title(title)
+    plt.legend()
+    plt.tight_layout()
+    plt.show()
 
 def plot_spectrum(S):
     plt.figure(figsize=(6, 6))
@@ -106,18 +136,23 @@ if __name__ == '__main__':
     d_exp = M % N       # 512 mod 665 = 512, ou N - 512 = 153
 
     rng = np.random.default_rng(42)
-    #orig = rng.integers(0, 256, (M, M), dtype=np.uint8) ### rechantillonage
-    orig = rng.integers(0, 256, (665, 665), dtype=np.uint8) ### non réchantilloné
+    orig = rng.integers(0, 256, (M, M), dtype=np.uint8)  # rééchantillonné
     resampled = np.array(Image.fromarray(orig).resize((N, N), Image.BICUBIC))
 
     print(f"image {orig.shape} -> {resampled.shape}, d attendu = {d_exp} ou {N - d_exp}")
 
-    scores, res, S = detect(resampled, r=5)  # r=5 pour aller vite sinon trop lent (10 minutes)
+    scores_v, scores_h, res, S = detect(resampled, r=5)
 
-    detections = [(d, v) for d, v in scores.items() if v < 1.0]
-    print(f"\nDétections (NFA < 1) :")
-    for d, v in sorted(detections, key=lambda x: x[1])[:10]:
+    print("\nDétections axe vertical (NFA < 1) :")
+    detections_v = [(d, v) for d, v in scores_v.items() if v < 1.0]
+    for d, v in sorted(detections_v, key=lambda x: x[1])[:10]:
         print(f"  d={d:4d}  NFA={v:.2e}")
 
-    plot_nfa(scores, d_expected=N - d_exp)
+    print("\nDétections axe horizontal (NFA < 1) :")
+    detections_h = [(d, v) for d, v in scores_h.items() if v < 1.0]
+    for d, v in sorted(detections_h, key=lambda x: x[1])[:10]:
+        print(f"  d={d:4d}  NFA={v:.2e}")
+
+    plot_nfa(scores_v, d_expected=N - d_exp, title='Axe vertical')
+    plot_nfa(scores_h, d_expected=N - d_exp, title='Axe horizontal')
     plot_spectrum(S)
