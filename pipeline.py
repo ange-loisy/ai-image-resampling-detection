@@ -21,11 +21,12 @@ def spectrum(residual):
 #étape 3 : corrélation de Pearson complexe entre deux patches
 
 def pcc(a, b):
-    # pearsonr sur les parties réelle+imaginaire concaténées
-    x = np.concatenate([a.real.ravel(), a.imag.ravel()])
-    y = np.concatenate([b.real.ravel(), b.imag.ravel()])
-    r, _ = pearsonr(x, y)
-    return abs(r)
+    # PCC hermitien sur vecteurs complexes (fidèle au papier)
+    x = a.ravel() - np.mean(a)
+    y = b.ravel() - np.mean(b)
+    num = np.abs(np.dot(x, np.conj(y)))
+    den = np.linalg.norm(x) * np.linalg.norm(y)
+    return num / den if den > 0 else 0.0
 
 
 #Étape 4 : NFA
@@ -104,7 +105,8 @@ if __name__ == '__main__':
     d_exp = M % N       # 512 mod 665 = 512, ou N - 512 = 153
 
     rng = np.random.default_rng(42)
-    orig = rng.integers(0, 256, (M, M), dtype=np.uint8)
+    orig = rng.integers(0, 256, (M, M), dtype=np.uint8) ### rechantillonage
+    #orig = rng.integers(0, 256, (665, 665), dtype=np.uint8) ### non réchantilloné
     resampled = np.array(Image.fromarray(orig).resize((N, N), Image.BICUBIC))
 
     print(f"image {orig.shape} -> {resampled.shape}, d attendu = {d_exp} ou {N - d_exp}")
