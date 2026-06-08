@@ -8,14 +8,14 @@ def load_gray(path):
 
 images = {
     # --- paysage ---
-    # "paysage original": "paysage_original.png",
-    # "paysage chatgpt":  "chat_gpt.png",
-    # "paysage gemini":   "Gemini_Generated_Image.png",
+    # "paysage original": "dataset/paysage_original.png",
+    # "paysage chatgpt":  "dataset/chat_gpt.png",
+    # "paysage gemini":   "dataset/Gemini_Generated_Image.png",
 
     # --- portrait ---
-    "portrait original": "famille_original.png",
-    "portrait chatgpt":  "famille_chatgpt.png",
-    "portrait gemini":   "famille_gemini.png",
+    "portrait original": "dataset/famille_original.png",
+    "portrait chatgpt":  "dataset/famille_chatgpt.png",
+    "portrait gemini":   "dataset/famille_gemini.png",
 }
 
 fig, axes = plt.subplots(1, 3, figsize=(18, 4), sharey=True)
