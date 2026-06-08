@@ -7,21 +7,21 @@ from PIL import Image
 
 #etape 1 : résidu
 def rank_transform(img, w=7):
-    # compte combien de voisins sont plus petits que le pixel central
+    # les égaux comptent pour 0.5
     def rank(v):
-        return np.sum(v < v[len(v) // 2])
+        c = v[len(v) // 2]
+        return np.sum(v < c) + 0.5 * np.sum(v == c)
     return generic_filter(img.astype(float), rank, size=w, mode='reflect')
 
 
 #Étape 2 : spectre
 def spectrum(residual):
-    return np.fft.fft2(residual)
+    return np.fft.fft2(residual, norm='ortho')
 
 
 #étape 3 : corrélation de Pearson complexe entre deux patches
 
 def pcc(a, b):
-    # PCC hermitien sur vecteurs complexes (fidèle au papier)
     x = a.ravel() - np.mean(a)
     y = b.ravel() - np.mean(b)
     num = np.abs(np.dot(x, np.conj(y)))
@@ -37,56 +37,56 @@ def nfa(k, n, r, n_tests):
 
 def detect_axis(S, N1, N2, ph, pw, r, axis='vertical'):
     if axis == 'vertical':
-        n_tests = N1 - 2 * r - 1
-        d_range = range(r + 1, N1 - r - 1)
+        St = np.tile(S, (2, 1))
+        n_tests = N1 - 2 * r
+        d_range = range(r + 1, N1 - r)
     else:
-        n_tests = N2 - 2 * r - 1
-        d_range = range(r + 1, N2 - r - 1)
+        St = np.tile(S, (1, 2))
+        n_tests = N2 - 2 * r
+        d_range = range(r + 1, N2 - r)
 
+    n_patches = ((N1 - ph) // ph + 1) * ((N2 - pw) // pw + 1)
     scores = {}
 
     for d in d_range:
         k = 0
-        n_valid = 0
 
         for i in range(0, N1 - ph + 1, ph):
             for j in range(0, N2 - pw + 1, pw):
                 Pi = S[i:i+ph, j:j+pw]
 
                 if axis == 'vertical':
-                    if i + d + ph > N1:
-                        continue
-                    Qi = S[i+d:i+d+ph, j:j+pw]
-                    neighbors = []
-                    for delta in range(-r, r + 1):
-                        if delta == 0:
-                            continue
-                        i2 = i + d + delta
-                        if 0 <= i2 and i2 + ph <= N1:
-                            neighbors.append(pcc(Pi, S[i2:i2+ph, j:j+pw]))
+                    Qd = St[i+d:i+d+ph, j:j+pw]
+                    left = [pcc(Pi, St[i+d-delta:i+d-delta+ph, j:j+pw]) for delta in range(1, r+1)]
+                    right = [pcc(Pi, St[i+d+delta:i+d+delta+ph, j:j+pw]) for delta in range(1, r+1)]
                 else:
-                    if j + d + pw > N2:
-                        continue
-                    Qi = S[i:i+ph, j+d:j+d+pw]
-                    neighbors = []
-                    for delta in range(-r, r + 1):
-                        if delta == 0:
-                            continue
-                        j2 = j + d + delta
-                        if 0 <= j2 and j2 + pw <= N2:
-                            neighbors.append(pcc(Pi, S[i:i+ph, j2:j2+pw]))
+                    Qd = St[i:i+ph, j+d:j+d+pw]
+                    left = [pcc(Pi, St[i:i+ph, j+d-delta:j+d-delta+pw]) for delta in range(1, r+1)]
+                    right = [pcc(Pi, St[i:i+ph, j+d+delta:j+d+delta+pw]) for delta in range(1, r+1)]
 
-                n_valid += 1
-                rho_d = pcc(Pi, Qi)
+                rho_d = pcc(Pi, Qd)
 
-                if neighbors and rho_d >= max(neighbors):
+                if rho_d > max(left) and rho_d > max(right):
                     k += 1
 
-        scores[d] = nfa(k, n_valid, r, n_tests)
+        scores[d] = nfa(k, n_patches, r, n_tests)
 
     return scores
 
-#Pipeline 
+def cross_validate(scores_v, scores_h, N1, N2, tol=0.005):
+    delta = max(1, int(tol * max(N1, N2)))
+    result = {}
+    for d, nfa_v in scores_v.items():
+        d_h = round(d * N2 / N1)
+        best_h = float('inf')
+        for dh in range(d_h - delta, d_h + delta + 1):
+            if dh in scores_h and scores_h[dh] < best_h:
+                best_h = scores_h[dh]
+        result[d] = max(nfa_v, best_h)
+    return result
+
+
+#Pipeline
 
 def detect(img, r=20, w=7):
     N1, N2 = img.shape
@@ -104,7 +104,10 @@ def detect(img, r=20, w=7):
     print("détection axe horizontal...")
     scores_h = detect_axis(S, N1, N2, ph, pw, r, axis='horizontal')
 
-    return scores_v, scores_h, res, S
+    print("validation croisée...")
+    scores = cross_validate(scores_v, scores_h, N1, N2)
+
+    return scores, scores_v, scores_h, res, S
 
 
 # Debug / visualisation
@@ -141,7 +144,7 @@ if __name__ == '__main__':
 
     print(f"image {orig.shape} -> {resampled.shape}, d attendu = {d_exp} ou {N - d_exp}")
 
-    scores_v, scores_h, res, S = detect(resampled, r=5)
+    scores, scores_v, scores_h, res, S = detect(resampled, r=5)
 
     print("\nDétections axe vertical (NFA < 1) :")
     detections_v = [(d, v) for d, v in scores_v.items() if v < 1.0]
@@ -153,6 +156,12 @@ if __name__ == '__main__':
     for d, v in sorted(detections_h, key=lambda x: x[1])[:10]:
         print(f"  d={d:4d}  NFA={v:.2e}")
 
+    print("\nDétections après validation croisée (NFA < 1) :")
+    detections = [(d, v) for d, v in scores.items() if v < 1.0]
+    for d, v in sorted(detections, key=lambda x: x[1])[:10]:
+        print(f"  d={d:4d}  NFA={v:.2e}")
+
     plot_nfa(scores_v, d_expected=N - d_exp, title='Axe vertical')
     plot_nfa(scores_h, d_expected=N - d_exp, title='Axe horizontal')
+    plot_nfa(scores, d_expected=N - d_exp, title='Validation croisée')
     plot_spectrum(S)
