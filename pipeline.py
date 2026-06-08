@@ -1,3 +1,4 @@
+import time
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.ndimage import generic_filter
@@ -48,6 +49,9 @@ def detect_axis(S, N1, N2, ph, pw, r, axis='vertical'):
     n_patches = ((N1 - ph) // ph + 1) * ((N2 - pw) // pw + 1)
     scores = {}
 
+    t_pcc_total = 0.0
+    t_nfa_total = 0.0
+
     for d in d_range:
         k = 0
 
@@ -55,6 +59,7 @@ def detect_axis(S, N1, N2, ph, pw, r, axis='vertical'):
             for j in range(0, N2 - pw + 1, pw):
                 Pi = S[i:i+ph, j:j+pw]
 
+                t0 = time.perf_counter()
                 if axis == 'vertical':
                     Qd = St[i+d:i+d+ph, j:j+pw]
                     left = [pcc(Pi, St[i+d-delta:i+d-delta+ph, j:j+pw]) for delta in range(1, r+1)]
@@ -65,12 +70,16 @@ def detect_axis(S, N1, N2, ph, pw, r, axis='vertical'):
                     right = [pcc(Pi, St[i:i+ph, j+d+delta:j+d+delta+pw]) for delta in range(1, r+1)]
 
                 rho_d = pcc(Pi, Qd)
+                t_pcc_total += time.perf_counter() - t0
 
                 if rho_d > max(left) and rho_d > max(right):
                     k += 1
 
+        t0 = time.perf_counter()
         scores[d] = nfa(k, n_patches, r, n_tests)
+        t_nfa_total += time.perf_counter() - t0
 
+    print(f"  [{axis}] pcc: {t_pcc_total:.2f}s  nfa: {t_nfa_total:.3f}s")
     return scores
 
 def cross_validate(scores_v, scores_h, N1, N2, tol=0.005):
@@ -91,22 +100,32 @@ def cross_validate(scores_v, scores_h, N1, N2, tol=0.005):
 def detect(img, r=20, w=7):
     N1, N2 = img.shape
     ph, pw = N1 // 10, N2 // 10
+    t_total = time.perf_counter()
 
     print("rank transform...")
+    t0 = time.perf_counter()
     res = rank_transform(img, w)
+    print(f"  -> {time.perf_counter() - t0:.2f}s")
 
     print("fft2...")
+    t0 = time.perf_counter()
     S = spectrum(res)
+    print(f"  -> {time.perf_counter() - t0:.4f}s")
 
     print("détection axe vertical...")
+    t0 = time.perf_counter()
     scores_v = detect_axis(S, N1, N2, ph, pw, r, axis='vertical')
+    print(f"  -> {time.perf_counter() - t0:.2f}s")
 
     print("détection axe horizontal...")
+    t0 = time.perf_counter()
     scores_h = detect_axis(S, N1, N2, ph, pw, r, axis='horizontal')
+    print(f"  -> {time.perf_counter() - t0:.2f}s")
 
     print("validation croisée...")
     scores = cross_validate(scores_v, scores_h, N1, N2)
 
+    print(f"total : {time.perf_counter() - t_total:.2f}s")
     return scores, scores_v, scores_h, res, S
 
 
