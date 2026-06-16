@@ -1,0 +1,7 @@
+CLAUDE.md
+__pycache__/
+*.pyc
+resampling_detection.pdf
+tmp_clone/
+eval_features.csv
+.DS_Store
