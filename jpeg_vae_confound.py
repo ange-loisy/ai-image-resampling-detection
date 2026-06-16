@@ -100,7 +100,7 @@ for ax, (label, img) in zip(axes.ravel(), cases):
 
 plt.suptitle("JPEG (peigne k*N/8) vs resampling : le pic N/2 est-il discriminant ?", fontsize=12)
 plt.tight_layout()
-plt.savefig("jpeg_vae_confound.png", dpi=150)
+plt.savefig("figures/jpeg_vae_confound.png", dpi=150)
 
 # table
 print("\n" + "=" * 90)

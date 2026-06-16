@@ -40,5 +40,5 @@ for ax, (label, path) in zip(axes, images.items()):
     ax.legend(fontsize=7)
 
 plt.tight_layout()
-plt.savefig("nfa_comparison.png", dpi=150)
+plt.savefig("figures/nfa_comparison.png", dpi=150)
 plt.show()

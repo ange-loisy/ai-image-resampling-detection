@@ -99,5 +99,5 @@ for ax, (label, img, expected) in zip(axes.ravel(), cases):
 plt.suptitle("Validation IRD — contrôle négatif (zéro fausse alarme) vs sensibilité",
              fontsize=12)
 plt.tight_layout()
-plt.savefig("validation_controls.png", dpi=150)
+plt.savefig("figures/validation_controls.png", dpi=150)
 print(f"\n{'='*64}\nTotal : {time.perf_counter()-t_all:.1f}s  -> validation_controls.png")

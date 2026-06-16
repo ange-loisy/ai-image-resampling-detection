@@ -166,7 +166,7 @@ def main():
     for patch, c in zip(bp["boxes"], colors):
         patch.set_facecolor(c)
     plt.ylabel("amp_N2"); plt.title("Amplitude rho a N/2 — 2x2 (bleu=reel, orange=genere)")
-    plt.grid(axis="y", alpha=0.3); plt.tight_layout(); plt.savefig("eval_2x2.png", dpi=150)
+    plt.grid(axis="y", alpha=0.3); plt.tight_layout(); plt.savefig("figures/eval_2x2.png", dpi=150)
 
     # ---- boxplot amp_N2 par modele (genere) + reel, separe PNG/JPEG ----
     groups = {}
@@ -182,7 +182,7 @@ def main():
             patch.set_facecolor("#7ec8e3" if c == "reel" else "#e3a07e")
         plt.ylabel("amp_N2"); plt.title("amp_N2 par modele x format (bleu=reel, orange=genere)")
         plt.xticks(rotation=45, ha="right"); plt.grid(axis="y", alpha=0.3)
-        plt.tight_layout(); plt.savefig("eval_per_model.png", dpi=150)
+        plt.tight_layout(); plt.savefig("figures/eval_per_model.png", dpi=150)
         print("-> eval_per_model.png")
 
     print(f"\n{len(rows)} lignes en {time.perf_counter()-t0:.1f}s")
