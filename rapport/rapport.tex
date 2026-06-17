@@ -74,34 +74,69 @@ autant que possible pour la cohérence du protocole.
 % ============================================================
 
 L'utilisation de l'IA générative dans ce projet a été ciblée et complémentaire
-d'un travail de compréhension et de conception mené manuellement.
+d'un travail de compréhension et de conception mené manuellement. L'outil utilisé
+est Claude (Anthropic), via l'interface Claude Code.
 
-Le c{\oe}ur du détecteur (\texttt{pipeline.py}) a été implémenté sans assistance d'IA,
-dans l'objectif de comprendre en détail chacune des étapes de la méthode :
+\paragraph{Ce que l'IA n'a pas fait :}
+Les choix scientifiques du projet ont été entièrement humains : la définition de
+l'hypothèse centrale (signature spectrale du décodeur VAE), le choix de ne pas
+filtrer le peigne JPEG pour l'étudier directement, la conception des métriques
+\texttt{amp\_excess} et \texttt{isolation}, l'interprétation des résultats et la
+décision d'utiliser le canal R$-$G pour s'affranchir du biais Bayer. L'IA n'a
+pas défini ce qu'il fallait mesurer ni pourquoi.
+
+\paragraph{Implémentation du pipeline de base (sans IA) :}
+Le c{\oe}ur du détecteur (\texttt{pipeline.py}) a été implémenté sans assistance
+d'IA, dans l'objectif de comprendre en détail chacune des étapes de la méthode :
 transformée de rang, DFT 2D, corrélation de Pearson complexe par patches, test
 \emph{a contrario} et validation croisée bidirectionnelle. En appliquant ce
 pipeline à des images JPEG réelles et générées, nous avons observé que le pic
 spectral à la distance $N/2$ était systématiquement plus intense pour les images
-générées que pour les photographies réelles. Cette observation a motivé l'hypothèse
-centrale du projet : un seuil sur l'amplitude à $N/2$ pourrait discriminer les
-deux classes. Nous avons également fait le choix délibéré de ne pas implémenter
-l'exclusion des fréquences du peigne JPEG (étape 5 du papier IRD), afin d'étudier
-cette interférence directement, ce qui est à l'origine de l'analyse de la
-section~\ref{sec:confound}.
+générées que pour les photographies réelles, ce qui a motivé l'hypothèse centrale
+du projet. Nous avons également fait le choix délibéré de ne pas implémenter
+l'exclusion des fréquences du peigne JPEG (étape~5 du papier IRD), afin d'étudier
+cette interférence directement (section~\ref{sec:confound}).
 
-Pour la suite du projet (scripts \texttt{peak\_features.py},
+\paragraph{Génération de code assistée par IA :}
+Pour les scripts d'analyse et d'évaluation (\texttt{peak\_features.py},
 \texttt{batch\_runner.py}, \texttt{jpeg\_vae\_confound.py},
-\texttt{validation\_controls.py}), nous avons défini l'idée globale et le
-protocole expérimental, puis demandé à l'IA (Claude, Anthropic) de produire une
-première version du code. Nous avons testé et corrigé ces versions pour les
-aligner sur notre protocole, notamment la séparation entre amplitude de
-corrélation et NFA, et la structure du tableau $2\times2$ PNG/JPEG.
+\texttt{validation\_controls.py}), nous avons défini le protocole expérimental
+puis demandé à l'IA de produire une première version du code à partir d'une
+description précise. Par exemple, pour \texttt{batch\_runner.py}, la consigne
+était :
+\begin{quote}
+\emph{``Écris un script qui itère sur \texttt{dataset\_eval/}, calcule pour chaque
+image l'amplitude de corrélation à $N/2$ et le NFA, et produit un tableau
+$2\times2$ PNG/JPEG par modèle.''}
+\end{quote}
+La première version générée présentait une lacune : l'amplitude de corrélation et
+le NFA étaient calculés dans la même passe, ce qui ne permettait pas de les
+dissocier. Nous avons identifié ce problème en testant le script, l'avons exposé
+à l'IA, et intégré la version corrigée après vérification.
 
-Pour la rédaction du rapport, nous avons écrit un plan détaillé section par
-section, en précisant les résultats à inclure et les arguments à développer. Sur
-cette base, nous avons demandé à l'IA de générer un squelette rédigé. Certains
-passages étaient inexacts ou mal formulés ; nous les avons reformulés ou remplacés
-directement dans le fichier \LaTeX.
+Un deuxième exemple est \texttt{gen\_confound\_sources.py} : lors des premiers
+tests, le script crashait avec une erreur de broadcast
+\texttt{(128,128) vs (64,64)} sur les images redimensionnées. Nous avons collé le
+message d'erreur à l'IA, qui a proposé de redimensionner le patch extrait à la
+taille cible avant la soustraction, correction que nous avons vérifiée et
+intégrée.
+
+\paragraph{Rédaction du rapport assistée par IA :}
+Nous avons écrit un plan détaillé section par section, en précisant les résultats
+à inclure et les arguments à développer, puis demandé à l'IA de générer un
+squelette rédigé. Certains passages étaient inexacts ou mal formulés et ont été
+reformulés directement dans le fichier \LaTeX. Par exemple, la discussion sur
+l'interférence JPEG contenait initialement l'affirmation incorrecte que
+\emph{``la compression JPEG écrase les artefacts Bayer''} ; nous l'avons remplacée
+par l'explication correcte : \texttt{amp\_excess} est une mesure relative qui
+s'annule par soustraction, rendant Bayer sans effet.
+
+L'IA a également servi d'interlocuteur pour clarifier des points conceptuels. Par
+exemple, face à la question \emph{``pourquoi le NFA est-il minimal à $N/2$ et non
+à $N/8$ pour les images JPEG, alors que $N/8$ a la plus grande amplitude ?''}, sa
+réponse (le NFA mesure la netteté du pic local et non son amplitude absolue, et
+à grande distance la corrélation de fond est quasi nulle) nous a permis de
+formuler le paragraphe correspondant de la section~\ref{sec:confound}.
 
 % ============================================================
 \section[Pipeline de détection par corrélation spectrale]{Le papier de référence : détection de resampling par corrélation spectrale}
