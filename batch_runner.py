@@ -85,6 +85,9 @@ def main():
     ap.add_argument("--jpeg", choices=["none", "add", "only"], default="add",
                     help="add=PNG+JPEG (2x2), only=JPEG seul, none=source telle quelle")
     ap.add_argument("--jpeg-qf", type=int, default=90)
+    ap.add_argument("--channel", choices=["L", "R", "G", "B", "RG", "RB", "GB"],
+                    default="L", help="canal analysé : L=luminance, RG=R-G (diff Bayer)")
+    ap.add_argument("--tag", default="", help="suffixe pour les fichiers de sortie (ex: div2k, raise_rg)")
     args = ap.parse_args()
 
     jobs = collect(args.reel, "reel", args.limit) + collect(args.genere, "genere", args.limit)
@@ -106,9 +109,22 @@ def main():
 
     rows = []
     t0 = time.perf_counter()
+    def load_channel(path, channel, size):
+        im = Image.open(path).convert("RGB")
+        arr = np.array(im, dtype=np.float32)
+        if channel == "L":
+            ch = np.array(im.convert("L"), dtype=np.float32)
+        elif channel in ("R", "G", "B"):
+            ch = arr[:, :, {"R": 0, "G": 1, "B": 2}[channel]]
+        else:  # diff: RG, RB, GB
+            c1, c2 = {"RG": (0,1), "RB": (0,2), "GB": (1,2)}[channel]
+            diff = arr[:, :, c1].astype(np.float32) - arr[:, :, c2].astype(np.float32)
+            ch = diff + 128.0  # recentre en uint8
+        return center_crop(np.clip(ch, 0, 255).astype(np.uint8), size)
+
     for cls, grp, path in jobs:
         try:
-            g = center_crop(np.array(Image.open(path).convert("L")), args.size)
+            g = load_channel(path, args.channel, args.size)
             src_fmt = real_format(path)
         except Exception as e:
             print(f"  [skip] {path} : {e}")
@@ -131,7 +147,9 @@ def main():
 
     if not rows:
         print("Aucune image exploitable."); return
-    with open("eval_features.csv", "w", newline="", encoding="utf-8") as fh:
+    tag = f"_{args.tag}" if args.tag else ""
+    csv_path = f"eval_features{tag}.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
         w.writeheader(); w.writerows(rows)
 
@@ -166,7 +184,7 @@ def main():
     for patch, c in zip(bp["boxes"], colors):
         patch.set_facecolor(c)
     plt.ylabel("amp_N2"); plt.title("Amplitude rho a N/2 — 2x2 (bleu=reel, orange=genere)")
-    plt.grid(axis="y", alpha=0.3); plt.tight_layout(); plt.savefig("figures/eval_2x2.png", dpi=150)
+    plt.grid(axis="y", alpha=0.3); plt.tight_layout(); plt.savefig(f"figures/eval_2x2{tag}.png", dpi=150)
 
     # ---- boxplot amp_N2 par modele (genere) + reel, separe PNG/JPEG ----
     groups = {}
@@ -182,8 +200,8 @@ def main():
             patch.set_facecolor("#7ec8e3" if c == "reel" else "#e3a07e")
         plt.ylabel("amp_N2"); plt.title("amp_N2 par modele x format (bleu=reel, orange=genere)")
         plt.xticks(rotation=45, ha="right"); plt.grid(axis="y", alpha=0.3)
-        plt.tight_layout(); plt.savefig("figures/eval_per_model.png", dpi=150)
-        print("-> eval_per_model.png")
+        plt.tight_layout(); plt.savefig(f"figures/eval_per_model{tag}.png", dpi=150)
+        print(f"-> eval_per_model{tag}.png")
 
     print(f"\n{len(rows)} lignes en {time.perf_counter()-t0:.1f}s")
     print("-> eval_features.csv + eval_2x2.png")
