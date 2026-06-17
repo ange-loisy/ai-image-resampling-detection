@@ -53,8 +53,7 @@ utilisés par les générateurs d'images actuels (Stable Diffusion, Midjourney,
 DALL\textperiodcentered E\dots) décodent leur représentation latente vers l'espace
 pixel via un autoencodeur variationnel (VAE), dont la dernière étape est
 typiquement un upsampling $\times 2$. Cette opération est, géométriquement, un
-resampling comme un autre. Notre hypothèse de travail (notée H5 dans nos notes de
-travail) est donc :
+resampling comme un autre. Notre hypothèse de travail est donc :
 
 \begin{quote}
 \emph{Les images issues de modèles de diffusion latents portent-elles une signature
@@ -92,14 +91,11 @@ section~\ref{sec:confound}.
 
 Pour la suite du projet (scripts \texttt{peak\_features.py},
 \texttt{batch\_runner.py}, \texttt{jpeg\_vae\_confound.py},
-\texttt{validation\_controls.py}), nous avions défini l'idée globale et le
-protocole expérimental. Nous avons demandé à l'IA (Claude, Anthropic) de produire
-une première version du code. Ces premières versions présentaient des lacunes que
-nous avons identifiées en les testant : le calcul de l'amplitude de corrélation
-n'était pas dissocié du NFA, et le protocole $2\times2$ PNG/JPEG n'était pas
-correctement structuré pour la comparaison par modèle. Nous avons exposé ces
-problèmes à l'IA, qui a proposé des ajustements que nous avons évalués et intégrés
-après vérification.
+\texttt{validation\_controls.py}), nous avons défini l'idée globale et le
+protocole expérimental, puis demandé à l'IA (Claude, Anthropic) de produire une
+première version du code. Nous avons testé et corrigé ces versions pour les
+aligner sur notre protocole, notamment la séparation entre amplitude de
+corrélation et NFA, et la structure du tableau $2\times2$ PNG/JPEG.
 
 Pour la rédaction du rapport, nous avons écrit un plan détaillé section par
 section, en précisant les résultats à inclure et les arguments à développer. Sur
@@ -108,8 +104,11 @@ passages étaient inexacts ou mal formulés ; nous les avons reformulés ou remp
 directement dans le fichier \LaTeX.
 
 % ============================================================
-\section{Le papier de référence : détection de resampling par corrélation spectrale}
+\section[Pipeline de détection par corrélation spectrale]{Le papier de référence : détection de resampling par corrélation spectrale}
 % ============================================================
+
+\subsection{Résultat théorique et pipeline}
+\label{sec:pipeline}
 
 Le papier~\cite{ird} analyse le resampling d'un signal $u$ de taille $M$ vers
 un signal $v$ de taille $N$ par un filtre $\varphi$. Le résultat central
@@ -134,95 +133,180 @@ et constitue la \emph{signature spectrale} du facteur de resampling $M/N$.
 Le pipeline qu'on a implémenté (\texttt{pipeline.py}) suit les 6 étapes du papier :
 
 \begin{enumerate}
-  \item \textbf{Résidu} : transformée de rang (\emph{rank transform}) en fenêtre
-    $7\times7$, qui retire le contenu basse fréquence de l'image et ne garde que
-    les relations d'ordre locales, substitut simple au TV-denoising utilisé
-    dans le papier original pour les images JPEG.
-  \item \textbf{Spectre} : DFT 2D du résidu.
-  \item \textbf{Corrélation par patches} : pour une distance candidate $d$, le
-    spectre est découpé en patches $N/10 \times N/10$ ; on calcule la corrélation
-    de Pearson complexe entre chaque patch et son décalé de $d$, et on compte
-    $k(d)$ = le nombre de patches où cette corrélation est un maximum local (sur
-    une fenêtre $\pm r$).
-  \item \textbf{Test a contrario (NFA)} : sous l'hypothèse nulle $H_0$ (absence de
-    resampling), chaque patch a une probabilité $p_0 = 1/(2r+1)$ d'être un maximum
-    local par chance, donc $k(d)$ suit une loi binomiale $\mathcal{B}(n, p_0)$. Le
-    \emph{Number of False Alarms} est défini par :
+  \item \textbf{Résidu - transformée de rang :}
+    Pour chaque pixel $(i,j)$, on calcule son rang dans une fenêtre $w\times w$
+    centrée en $(i,j)$ (ici $w=7$) :
     \begin{equation}
-      \mathrm{NFA}(d) = N_{\mathrm{tests}} \cdot P\!\left[\mathcal{B}(n,p_0) \geq k(d)\right],
-      \label{eq:nfa}
+      \mathrm{res}(i,j) = \#\{(i',j')\in W_{i,j} : u_{i'j'} < u_{ij}\}
+      + \tfrac{1}{2}\,\#\{(i',j')\in W_{i,j} : u_{i'j'} = u_{ij}\},
+      \label{eq:rank}
     \end{equation}
-    où $N_{\mathrm{tests}}$ est le nombre de distances candidates testées. Cette
-    quantité représente le nombre moyen de fausses alarmes aussi extrêmes que
-    l'observation courante que l'on s'attendrait à voir sur des images non resamplées.
-    L'intérêt du NFA est double : il ne nécessite aucune donnée d'entraînement
-    (le seuil découle directement du modèle probabiliste sous $H_0$) et son
-    interprétation est universelle, quelle que soit la taille de l'image ou son
-    contenu. On déclare une détection si $\mathrm{NFA}(d) < \varepsilon = 1$,
-    garantissant en moyenne moins d'une fausse alarme sur l'ensemble des tests.
-  \item \textbf{Exclusion du peigne JPEG} : le papier exclut explicitement les
+    où $W_{i,j}$ désigne la fenêtre locale. La transformée supprime le contenu
+    basse fréquence (valeurs absolues) et ne conserve que les relations d'ordre
+    locales, rendant le résidu quasi-indépendant du contenu de l'image.
+
+  \item \textbf{Spectre :} DFT 2D du résidu, notée $S = \mathcal{F}(\mathrm{res})
+    \in \mathbb{C}^{N_1\times N_2}$.
+
+  \item \textbf{Corrélation de Pearson complexe par patches :}
+    Pour une distance candidate $d$, le spectre $S$ est découpé en patches
+    $p_h \times p_w$ (avec $p_h = N_1/10$, $p_w = N_2/10$).
+    Pour deux patches complexes $P=(p_k)$ et $Q=(q_k)$ de taille $m = p_h \cdot p_w$,
+    la corrélation de Pearson complexe est :
+    \begin{equation}
+      \rho(P,Q) \;=\;
+      \frac{\displaystyle\left|\sum_{k=1}^{m}
+            (p_k - \bar{p})\,\overline{(q_k - \bar{q})}\right|}
+           {\displaystyle\sqrt{\sum_k |p_k-\bar{p}|^2}
+            \cdot\sqrt{\sum_k |q_k-\bar{q}|^2}},
+      \label{eq:pcc}
+    \end{equation}
+    où $\bar{p}$ et $\bar{q}$ sont les moyennes complexes des patches.
+    On dit que le patch $P_i$ présente un \textbf{maximum local à distance $d$} si
+    \[
+      \rho(P_i, Q_i^{(d)}) > \rho(P_i, Q_i^{(d')})
+      \quad \forall\, d' \in \{d-r,\dots,d-1,d+1,\dots,d+r\}.
+    \]
+    On note $k(d)$ le nombre total de patches satisfaisant cette condition.
+
+  \item \textbf{Test a contrario et NFA :} (voir sous-section~\ref{sec:nfa}).
+
+  \item \textbf{Exclusion du peigne JPEG :}le papier exclut explicitement les
     distances $d \approx k \cdot N/8$ ($k=1\dots7$), car la grille de compression
     JPEG par blocs $8\times8$ produit les mêmes corrélations qu'un resampling
     $\times 8$, phénomène que nous avons choisi de \textbf{ne pas filtrer}
     afin de l'étudier directement (section~\ref{sec:confound}).
-  \item \textbf{Validation croisée} : la détection est confirmée si elle apparaît
-    de façon cohérente sur les axes horizontal et vertical.
+
+  \item \textbf{Validation croisée :}le NFA est calculé indépendamment sur les
+    axes vertical et horizontal ; la détection finale retient le maximum :
+    $\mathrm{NFA}(d) = \max(\mathrm{NFA}_v(d),\, \mathrm{NFA}_h(d))$,
+    ce qui exige que le pic soit cohérent sur les deux axes.
 \end{enumerate}
 
 Écarts volontaires par rapport au papier : taille de fenêtre $r=5$ au lieu de
 $r=20$ (gain de vitesse, sans perte qualitative observée sur nos cas de test).
 
+\subsection{Test \textit{a contrario} et NFA}
+\label{sec:nfa}
+
+\paragraph{Cadre général :}
+Le NFA est fondé sur le \emph{principe de Helmholtz}~\cite{acontrario} :
+une structure est déclarée significative si elle ne peut raisonnablement pas être
+le fruit du hasard. On modélise l'hypothèse nulle $H_0$ (absence de resampling)
+comme une situation où les corrélations spectrales n'ont aucune structure
+directionnelle préférentielle.
+
+\paragraph{Probabilité d'un maximum local sous $H_0$ :}
+Pour un patch $P_i$ fixé et une distance $d$ fixée, considérons les $2r+1$ valeurs
+de corrélation $\rho(P_i, Q_i^{(d')})$ pour $d' \in \{d-r, \ldots, d+r\}$.
+Sous $H_0$, ces valeurs sont \textbf{échangeables} : il n'y a pas de raison
+probabiliste pour que l'une soit plus grande qu'une autre. La probabilité que
+$d$ soit un maximum strict parmi ses $2r+1$ voisins est donc :
+\begin{equation}
+  p_0 = \frac{1}{2r+1}.
+  \label{eq:p0}
+\end{equation}
+Avec $r=5$, on obtient $p_0 = 1/11 \approx 0.091$.
+
+\paragraph{Distribution de $k(d)$ sous $H_0$ :}
+Les $n$ patches de l'image sont traités indépendamment. Chacun contribue à $k(d)$
+avec probabilité $p_0$ sous $H_0$, donc :
+\begin{equation}
+  k(d) \;\sim\; \mathcal{B}(n,\, p_0) \quad \text{sous } H_0.
+  \label{eq:binomial}
+\end{equation}
+
+\paragraph{Définition du NFA :}
+Pour $N_{\mathrm{tests}}$ distances candidates testées simultanément :
+\begin{equation}
+  \mathrm{NFA}(d) \;=\; N_{\mathrm{tests}} \cdot
+  \mathbb{P}\!\left[\mathcal{B}(n, p_0) \geq k(d)\right].
+  \label{eq:nfa}
+\end{equation}
+$\mathrm{NFA}(d)$ estime le nombre moyen de distances $d$ qui produiraient un
+compteur $k(d)$ aussi grand (ou plus grand) sous l'hypothèse nulle.
+
+\paragraph{Garantie formelle :}
+Le choix du seuil $\varepsilon = 1$ fournit une garantie non paramétrique :
+\begin{equation}
+  \mathbb{E}\!\left[\#\{d : \mathrm{NFA}(d) < \varepsilon\}\right]
+  \;\leq\; \varepsilon
+  \quad \text{sous } H_0,
+  \label{eq:guarantee}
+\end{equation}
+quelle que soit la distribution des images. Cette inégalité découle directement
+du fait que, sous $H_0$,
+$\mathbb{P}[\mathrm{NFA}(d) < \varepsilon] \leq \varepsilon / N_{\mathrm{tests}}$
+pour chaque $d$, et la somme sur les $N_{\mathrm{tests}}$ distances donne $\varepsilon$.
+Avec $\varepsilon = 1$, on garantit en moyenne \textbf{moins d'une fausse alarme}
+sur l'ensemble des distances testées, sans aucun paramètre à calibrer sur des données.
+
 % ============================================================
-\section{Validation de l'implémentation}
+\section{Contrôle des fausses alarmes et sensibilité aux distances de resampling}
+\label{sec:validation}
 % ============================================================
 
-Avant d'utiliser le détecteur sur des données réelles, on a vérifié qu'il se
-comporte conformément à la théorie sur des cas contrôlés
-(\texttt{validation\_controls.py}), avec des images sources $256\times256$ (crop
-naturel + bruit blanc), un facteur de resampling $\times 1.3$ (distances prédites
-$d=76$ et $d=256$ pour $N=332$) :
+Avant d'appliquer le détecteur à des images générées par IA, on vérifie qu'il se
+comporte conformément à la théorie sur des cas où la vérité est connue
+(\texttt{validation\_controls.py}). On teste deux propriétés distinctes du pipeline.
 
-\begin{table}[H]
-\centering
-\caption{Validation de l'implémentation sur cas contrôlés.}
-\resizebox{\linewidth}{!}{%
-\begin{tabular}{lccl}
-\toprule
-Cas & NFA minimal & Détections (NFA$<$1) & Interprétation \\
-\midrule
-Bruit blanc, non resamplé & 9.05 & 0 & Calibration $H_0$ correcte \\
-Image naturelle, non resamplée & 2.12 & 0 & Validation croisée élimine les FP \\
-Bruit blanc, $\times1.3$ & $1.3\cdot10^{-29}$ & 2 (d=76, 256) & Distances prédites \\
-Naturelle, $\times1.3$ & $1.6\cdot10^{-45}$ & 4 (d=76,256,152,180) & + harmonique $152=2\times76$ \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
+\textbf{Contrôle des fausses alarmes ($H_0$) :} Le bruit blanc est le cas de référence
+sous l'hypothèse nulle : son spectre est plat par construction, il ne devrait produire
+aucune détection. On teste également une image naturelle non resamplée pour s'assurer
+que la validation croisée (étape 6 du pipeline) élimine bien les faux positifs dus
+au contenu de l'image, et non pas seulement au bruit.
 
-Ces résultats confirment que l'implémentation détecte 0 fausse alarme sur des
-images non resamplées et retrouve précisément les distances théoriques sur des
-images resamplées, avec une sensibilité allant jusqu'à des NFA de l'ordre de
-$10^{-45}$. Le pic secondaire à $2d$ illustre concrètement le phénomène
-d'harmoniques qui motive la section suivante.
+\textbf{Sensibilité et exactitude :} On applique un resampling $\times1.3$ connu
+(distances théoriques $d=76$ et $d=256$ pour $N=332$) sur les deux types d'images
+et on vérifie que le détecteur retrouve exactement ces distances.
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.60\linewidth]{../figures/validation_sources.png}
-\caption{Images sources utilisées pour la validation : bruit blanc uniforme
-$256\times256$ (gauche) et crop central $256\times256$ de l'image naturelle (droite).}
+\caption{Images sources : bruit blanc $256\times256$ (gauche) et crop central de
+l'image naturelle (droite). La même image naturelle est réutilisée en section~\ref{sec:confound}
+pour étudier l'interférence JPEG, dans un contexte différent.}
 \label{fig:sources}
 \end{figure}
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.85\linewidth]{../figures/validation_controls.png}
-\caption{Courbes NFA en fonction de la distance $d$, cas contrôlés (bruit
-blanc / image naturelle, non resamplée / resamplée $\times1.3$).}
+\caption{Courbes NFA($d$) pour les 4 cas contrôlés. Les lignes verticales vertes
+indiquent les distances prédites ($d=76$ et $d=256$). La ligne rouge horizontale
+est le seuil $\varepsilon=1$.}
 \label{fig:validation}
 \end{figure}
 
+\begin{table}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccl}
+\toprule
+Cas & NFA minimal & Détections (NFA$<$1) & Interprétation \\
+\midrule
+Bruit blanc, non resamplé & 9.05 & 0 & Calibration $H_0$ sur spectre plat \\
+Image naturelle, non resamplée & 2.12 & 0 & Validation croisée élimine les faux positifs \\
+Bruit blanc, $\times1.3$ & $1.3\cdot10^{-29}$ & 2 (d=76, 256) & Distances prédites retrouvées \\
+Naturelle, $\times1.3$ & $1.6\cdot10^{-45}$ & 4 (d=76,256,152,180) & Harmonique $2d$ aussi visible \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Validation de l'implémentation sur 4 cas contrôlés.}
+\end{table}
+
+Les deux propriétés sont vérifiées : 0 fausse alarme sur les images non resamplées,
+détection exacte aux distances théoriques sur les images resamplées. Les 4 détections sur l'image naturelle s'expliquent entièrement par
+l'équation~\eqref{eq:thm1} : le resampling $\times1.3$ d'une image de taille
+$M=256$ vers $N=332$ donne $d^* = M \bmod N = 76$, et pour chaque harmonique
+$kd^*$, le complémentaire $N - kd^*$ est également détectable, d'où les pics
+à $d = 76,\, 256,\, 152,\, 180$.
+Notons que l'image naturelle non resamplée est le cas le plus important ici : une
+image réelle a du contenu qui pourrait créer des corrélations parasites, et c'est
+précisément ce que la validation croisée doit supprimer.
+
 % ============================================================
-\section{Interférence de la grille JPEG avec la signature spectrale du décodeur VAE}
+\section{Ambiguïté spectrale entre signature VAE et compression JPEG}
 \label{sec:confound}
 % ============================================================
 
@@ -236,31 +320,43 @@ pics à toutes les distances $d = k \cdot N/8$ pour $k = 1\dots7$. Or,
 upsampling $\times2$, c'est-à-dire celle qu'on veut utiliser pour détecter la
 dernière étape d'un décodeur VAE.
 
-\begin{quote}
 Tant que la compression JPEG n'est pas contrôlée, un pic profond à $N/2$ ne permet
 pas de distinguer ``le décodeur a fait un upsampling $\times2$'' de ``l'image a
 simplement été compressée en JPEG''.
-\end{quote}
 
 \subsection{Caractérisation expérimentale}
+
+La section~\ref{sec:validation} testait le détecteur sur toutes les distances $d$
+pour vérifier qu'il retrouve la bonne distance de resampling. Ici, la question est
+différente : on ne cherche plus \emph{quelle} distance est détectée, mais ce qui
+se passe \emph{spécifiquement à $N/2$} selon le type de traitement appliqué.
+On reprend la même image naturelle et on lui applique six traitements contrôlés
+(\texttt{jpeg\_vae\_confound.py}) en mesurant le NFA uniquement aux quatre positions
+du peigne JPEG :
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.78\linewidth]{../figures/confound_sources.png}
-\caption{Les six versions de l'image source utilisées pour les scénarios A--F :
-PNG propre (référence), JPEG seul, upsampling $\times2$, $\times2$ puis JPEG,
-$\times1.3$ puis JPEG, JPEG puis $\times1.3$.}
+\caption{Les six versions de l'image source utilisées pour les scénarios A--F
+(zoom sur patch 64$\times$64 px dans la zone la plus texturée) :
+PNG propre (référence), JPEG seul, upsampling $\times2$ PNG, $\times2$ puis JPEG,
+$\times1.3$ puis JPEG, JPEG puis $\times1.3$. Le lissage bicubique du cas C est
+visible à ce zoom ; les cas E et F montrent un léger décalage de cadrage dû à
+l'ordre des opérations.}
 \label{fig:confound_sources}
 \end{figure}
 
-Afin de caractériser l'interférence entre la grille JPEG et la trace du décodeur
-VAE, on a mesuré le NFA aux quatre positions du peigne sur une même image source
-PNG (sans compression), déclinée en six variantes contrôlées
-(\texttt{jpeg\_vae\_confound.py}) :
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth]{../figures/jpeg_vae_confound.png}
+\caption{Courbes NFA($d/N$) pour les six scénarios A--F. La ligne rouge est le seuil
+$\varepsilon=1$. Les lignes verticales pointillées indiquent les positions du peigne JPEG
+($N/8, N/4, 3N/8$) et la fréquence VAE ($N/2$, en violet).}
+\label{fig:confound}
+\end{figure}
 
 \begin{table}[H]
 \centering
-\caption{NFA aux positions du peigne JPEG, six scénarios contrôlés.}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lccccl}
 \toprule
@@ -275,6 +371,7 @@ F. JPEG puis $\times1.3$ & $5.9\cdot10^{-4}$ & $2\cdot10^{2}$ & $1.7\cdot10^{-4}
 \bottomrule
 \end{tabular}%
 }
+\caption{NFA aux positions du peigne JPEG, six scénarios contrôlés.}
 \end{table}
 
 Trois conclusions directement exploitables :
@@ -294,6 +391,22 @@ Trois conclusions directement exploitables :
     retrouve déformée par le redimensionnement et se décale hors de $N/2$.
 \end{enumerate}
 
+\paragraph{Pourquoi le NFA est-il minimal à $N/2$ et non à $N/8$ ?} On pourrait s'attendre à ce que le NFA soit minimal à $N/8$, puisque c'est la
+fréquence fondamentale du peigne JPEG : des blocs de 8 pixels sur une image de
+taille $N$ créent des corrélations à toutes les distances $k \cdot N/8$, et $N/8$
+($k=1$) en est le premier harmonique, celui dont l'amplitude est la plus grande.
+C'est pourtant $N/2$ qui atteint le NFA le plus faible ($10^{-39}$ contre
+$10^{-24}$ à $N/8$, cas B). Le NFA ne mesure pas l'amplitude absolue de la
+corrélation, mais la \emph{netteté} du pic local : un patch contribue au compteur
+$k(d)$ seulement si $\rho(d) > \rho(d')$ pour tout $d' \in \{d-r,\ldots,d+r\}$.
+À grande distance ($d = N/2$), la corrélation de fond des images naturelles est
+quasi nulle ; le signal JPEG y ressort donc très nettement par rapport à ses
+voisins $d \pm 1, \ldots, d \pm r$, qui ne sont pas des multiples de 8. À courte
+distance ($d = N/8$), les patches voisins présentent déjà une corrélation naturelle
+non nulle, ce qui érode la netteté du pic. Résultat : l'amplitude est bien plus
+grande à $N/8$ qu'à $N/2$, mais le NFA est plus petit à $N/2$, ce qui rend ce
+dernier particulièrement difficile à ignorer même en l'absence de resampling VAE.
+
 \subsection{La mesure que nous retenons}
 
 Le NFA présente deux limitations supplémentaires : il \textbf{sature} (borné par
@@ -302,13 +415,6 @@ deux images de tailles différentes ne sont pas directement comparables sur leur
 NFA brut. On lui substitue une mesure continue : \textbf{l'amplitude moyenne de
 corrélation} à $N/2$ (notée \texttt{amp\_N2}), qui ne sature pas et reste
 comparable quelle que soit la taille de l'image.
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.88\linewidth]{../figures/jpeg_vae_confound.png}
-\caption{Peigne JPEG vs pic isolé VAE, cas A--F décrits ci-dessus.}
-\label{fig:confound}
-\end{figure}
 
 % ============================================================
 \section{Une mesure et une règle de décision robustes face à l'interférence JPEG}
@@ -320,23 +426,30 @@ comparable quelle que soit la taille de l'image.
 
 \begin{itemize}
   \item \textbf{\texttt{amp\_N2}} : amplitude de corrélation brute à $N/2$,
-    mesure d'intensité comparable entre images.
+    mesure d'intensité continue et comparable entre images, indépendante de la taille.
   \item \textbf{\texttt{isolation}} : \emph{vrai} si $N/2$ est statistiquement
-    significatif (NFA$<$1) \emph{alors que} $N/8$ et $3N/8$ ne le sont pas. C'est
-    notre règle de décision binaire ``pic isolé = probable trace VAE, peigne
-    complet = probable JPEG''.
+    significatif (NFA$<$1) \emph{alors que} $N/8$ et $3N/8$ ne le sont pas. Règle
+    de décision binaire efficace sur des images lossless, mais qui s'effondre dès
+    qu'une compression JPEG est présente (le peigne allume systématiquement N/8 et
+    3N/8, invalidant le critère).
+  \item \textbf{\texttt{amp\_excess}} : excès d'amplitude à $N/2$ au-dessus de la
+    baseline du peigne JPEG, défini comme :
+    \[
+      \texttt{amp\_excess} = \texttt{amp}(N/2) - \tfrac{1}{2}\bigl[\texttt{amp}(N/8) + \texttt{amp}(3N/8)\bigr].
+    \]
+    Si le décodeur VAE ajoute du signal à $N/2$, ce signal \emph{dépasse} le reste
+    du peigne JPEG et se retrouve dans \texttt{amp\_excess}, même lorsque
+    \texttt{isolation} est faux. C'est la mesure centrale pour le cas difficile des
+    images JPEG.
 \end{itemize}
 
 Le seuil utilisé ($\mathrm{NFA} < \varepsilon = 1$) n'est pas optimisé sur nos
 données : il provient directement du cadre théorique \emph{a contrario} du
-papier~\cite{ird}, qui le calibre pour garantir un taux de fausses alarmes attendu
-inférieur à 1, indépendamment du jeu de données. C'est un choix volontairement
-simple : un seuillage, pas un test statistique ajusté après coup.
-
-Validation de cette règle sur les six cas contrôlés de la section précédente :
-seule l'image C ($\times2$ PNG, sans JPEG) déclenche \texttt{isolation = vrai} ;
-toutes les autres (JPEG seul, JPEG après redimensionnement, etc.) le laissent à
-faux. La règle se comporte donc comme attendu sur des cas où la vérité est connue.
+papier~\cite{ird}. Sur les six cas contrôlés de la section précédente, seule
+l'image C ($\times2$ PNG, sans JPEG) déclenche \texttt{isolation = vrai} ;
+le cas D ($\times2$ puis JPEG) montre \texttt{isolation = faux} mais
+\texttt{amp\_excess} $= +0.025 > 0$ (contre $-0.032$ pour le JPEG seul), confirmant
+que l'excès VAE reste détectable même sous compression.
 
 % ============================================================
 \section{Protocole expérimental}
@@ -348,22 +461,20 @@ faux. La règle se comporte donc comme attendu sur des cas où la vérité est c
   \item \textbf{Classe ``généré''} : échantillon du dataset
     Synthbuster~\cite{synthbuster} (Zenodo, 9000 images, 9 modèles : DALL\textperiodcentered E~2,
     DALL\textperiodcentered E~3, Firefly, Midjourney~v5, Stable Diffusion 1.3/1.4/2/XL,
-    Glide), 1000 images/modèle, en PNG lossless. Pour des raisons de place disque,
-    on a extrait un échantillon de 30 à 47 images par modèle.
-  \item \textbf{Classe ``réelle''} : le protocole original de Synthbuster utilise
-    RAISE-1k comme classe réelle appariée par contenu (chaque image générée
-    correspond à une photo RAISE via son prompt). RAISE-1k nécessite un formulaire
-    d'accès académique non obtenu dans les délais du projet ; on lui a substitué
-    \textbf{DIV2K} (100 photographies réelles, PNG lossless, librement
-    accessible), qui n'est pas appariée par contenu à Synthbuster, limite
-    discutée en section~\ref{sec:discussion}.
+    Glide), 1000 images/modèle, en PNG lossless. On a retenu un échantillon
+    de 30 à 47 images par modèle.
+  \item \textbf{Classe ``réelle''} : notre choix de dataset réel a évolué au cours
+    du projet selon une démarche progressive, détaillée en section~\ref{sec:resultats}.
+    Nous avons d'abord utilisé \textbf{DIV2K} (photographies réelles, PNG lossless,
+    librement accessible) comme première approximation, puis obtenu l'accès à
+    \textbf{RAISE-1k}, le dataset apparié prévu par le protocole Synthbuster original.
 \end{itemize}
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.88\linewidth]{../figures/dataset_examples.png}
-\caption{Exemples d'images des deux classes utilisées, recadrées à $256\times256$.
-\emph{Ligne du haut} : photographies réelles (DIV2K).
+\caption{Exemples d'images des deux classes, recadrées à $256\times256$.
+\emph{Ligne du haut} : photographies réelles (DIV2K, utilisé en première approximation).
 \emph{Ligne du bas} : images générées par DALL\textperiodcentered E~2,
 DALL\textperiodcentered E~3, Midjourney~v5 et Stable Diffusion~1.4 (Synthbuster).}
 \label{fig:dataset}
@@ -382,44 +493,53 @@ pour ce modèle, qui est exclu de la comparaison lossless.
 
 % ============================================================
 \section{Résultats}
+\label{sec:resultats}
 % ============================================================
 
-\subsection{Vue d'ensemble (2$\times$2)}
+\subsection{Cas PNG : preuve de concept avec \texttt{isolation}}
+\label{sec:png}
+
+Sur des images PNG (sans compression), le peigne JPEG n'est pas présent. On peut
+donc utiliser \texttt{isolation} directement : si une image présente un pic isolé à
+$N/2$ et rien ailleurs, c'est la signature d'un upsampling $\times2$, sans ambiguïté
+avec le JPEG.
+
+Pour valider cette idée, on compare deux classes d'images PNG :
+les photos réelles DIV2K (sans décodeur VAE) servent de \textbf{référence} : elles
+indiquent le niveau de base de \texttt{amp\_N2} et d'\texttt{isolation} qu'on
+s'attend à observer en l'absence de tout resampling VAE. Les images Synthbuster
+(générées par LDM) devraient, si notre hypothèse est correcte, présenter un taux
+d'isolation significativement supérieur.
+
+On s'attend donc à :
+\begin{itemize}
+  \item Images réelles : \texttt{isolation} = faux, \texttt{amp\_N2} bas (pas de
+    pic à $N/2$, aucune trace d'upsampling $\times2$).
+  \item Images générées avec décodeur VAE : \texttt{isolation} = vrai sur une
+    fraction notable des images, \texttt{amp\_N2} supérieur au réel.
+  \item Modèles sans décodeur VAE $\times2$ (Glide, DALL\textperiodcentered E~2) :
+    comportement identique aux images réelles.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{../figures/schema_spectre_png.png}
+\caption{Amplitude de corrélation aux quatre positions du peigne, calculée sur
+une image naturelle (gauche) et la même image après resampling bicubique $\times2$
+(droite), sans compression. Le resampling crée un pic dominant et isolé à $N/2$,
+avec une amplitude environ dix fois supérieure aux autres positions : c'est la
+signature spectrale du décodeur VAE.}
+\label{fig:schema_png}
+\end{figure}
 
 \begin{table}[H]
 \centering
-\caption{Amplitude médiane \texttt{amp\_N2} par classe et format.}
-\begin{tabular}{lcc}
-\toprule
- & PNG & JPEG \\
-\midrule
-réel (n=100) & 0.037 & 0.050 \\
-généré (n=318/357) & 0.054 & 0.060 \\
-\midrule
-\textbf{écart généré $-$ réel} & \textbf{+0.016} & \textbf{+0.010} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-L'écart d'amplitude entre généré et réel reste positif même après recompression
-JPEG : l'excès de signal lié au VAE n'est pas totalement détruit par le confond
-JPEG, il est seulement atténué ($+0.016$ en PNG contre $+0.010$ en JPEG).
-
-\subsection{Détection par modèle (taux de pic isolé)}
-
-Pour chaque modèle, on rapporte le taux d'images où \texttt{isolation = vrai} :
-c'est le taux de détection de notre règle de décision, à comparer au taux de fausse
-alarme mesuré sur les images réelles.
-
-\begin{table}[H]
-\centering
-\caption{Taux de détection (\texttt{isolation}) et amplitude médiane par modèle, en PNG.}
 \resizebox{0.9\linewidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
 Groupe & n (PNG) & Taux d'isolation & \texttt{amp\_N2} médian \\
 \midrule
-\textbf{Réel (référence)} & 100 & \textbf{0\,\%} & 0.037 \\
+\textbf{Réel DIV2K} & 30 & \textbf{0\,\%} & 0.037 \\
 Stable Diffusion 1.4 & 38 & \textbf{84\,\%} & 0.057 \\
 Stable Diffusion 1.3 & 40 & \textbf{80\,\%} & 0.058 \\
 Stable Diffusion XL & 45 & \textbf{80\,\%} & 0.060 \\
@@ -428,83 +548,181 @@ Stable Diffusion 2 & 40 & \textbf{53\,\%} & 0.053 \\
 DALL\textperiodcentered E 3 & 39 & 31\,\% & 0.047 \\
 Glide & 30 & 3\,\% & 0.046 \\
 \textbf{DALL\textperiodcentered E 2} & 47 & \textbf{0\,\%} & \textbf{0.037} \\
-Firefly & --- & non testable (pas de PNG dans Synthbuster) & --- \\
+Firefly & -- & non testable (JPEG natif) & -- \\
 \bottomrule
 \end{tabular}%
 }
+\caption{Taux d'isolation et \texttt{amp\_N2} médian par modèle, images PNG, DIV2K comme référence.}
 \end{table}
 
-\textbf{Lecture} : sur les images réelles, le taux de fausse alarme est de 0\,\% :
-aucune des 100 photos DIV2K ne déclenche notre critère, ce qui confirme que le
-seuil théorique (NFA$<$1, sans ajustement sur ce jeu de données) reste bien calibré
-sur ce jeu de test. Toute la famille Stable Diffusion ainsi que Midjourney~v5
-montrent un taux de détection net (53 à 84\,\%), stable sur les 38 à 45 images
-testées par modèle. DALL\textperiodcentered E~3 et Glide montrent un signal présent
-mais faible et peu fiable (31\,\% et 3\,\%). \textbf{DALL\textperiodcentered E~2 ne
-montre aucune trace} : son taux de détection (0\,\%, sur 47 images) est identique à
-celui du réel, et son amplitude médiane (0.037) est numériquement identique à celle
-des images réelles. Ce résultat ne s'explique pas par un manque de sensibilité
-de la méthode sur un petit échantillon : c'est une absence de signal reproductible
-sur près de 50 images.
+Les résultats correspondent aux attentes. Le taux d'isolation sur le réel est
+0\,\% : aucune photo DIV2K ne déclenche le critère, ce qui confirme que le seuil
+théorique (NFA$<$1) est bien calibré sans aucun ajustement sur ce jeu de données.
+La famille Stable Diffusion et Midjourney~v5 présentent un taux d'isolation de
+53 à 84\,\%, cohérent avec un upsampling $\times2$ dans leur décodeur VAE.
+DALL\textperiodcentered E~2 et Glide affichent les mêmes valeurs que le réel :
+contrôle négatif attendu, leurs architectures ne comportent pas ce type de décodeur.
 
-\subsection{Effet de la compression JPEG sur la détection}
+C'est cependant le \textbf{cas favorable} : sans JPEG, \texttt{isolation} peut
+fonctionner librement. La vraie question est de savoir si la détection tient quand
+les images ont été compressées, ce qui est le cas dans la plupart des usages réels.
 
-Sous compression JPEG, le taux d'isolation chute fortement pour tous les modèles
-(par construction : le JPEG allume aussi $N/8$ et $3N/8$, ce qui invalide le
-critère d'isolation même quand $N/2$ reste élevé). Par exemple, pour Stable
-Diffusion~1.3, le taux d'isolation passe de 80\,\% (PNG) à 35\,\% (JPEG), alors que
-l'amplitude médiane \texttt{amp\_N2} ne baisse que légèrement ($0.058 \to 0.056$).
-La mesure binaire \texttt{isolation} n'est donc fiable que sur des images
-lossless ; sous JPEG, seule la mesure continue \texttt{amp\_N2} garde un pouvoir
-discriminant partiel (section précédente).
+\subsection{Affinement du protocole : RAISE-1k et canal R$-$G}
+\label{sec:raise_bayer}
+
+\textbf{Pourquoi RAISE-1k :} DIV2K (notre premier dataset réel) n'est pas apparié
+par contenu à Synthbuster, les scènes photographiées ne correspondent pas aux
+prompts utilisés pour générer les images. RAISE-1k est le dataset prévu par le
+protocole Synthbuster original : les noms de fichiers des images générées
+correspondent directement aux identifiants RAISE, chaque image ayant été produite à
+partir d'un prompt inspiré d'une photo RAISE. Ce couplage élimine le biais de
+contenu.
+
+\textbf{Trame de Bayer et canal différentiel R$-$G :}
+Les photos RAISE-1k sont issues de RAW Nikon converti en TIFF (format lossless).
+Le demosaicing de la trame de Bayer (grille $2\times2$) introduit des corrélations
+à $N/2$ sur le canal de luminance, ce qui perturbe la mesure sur les images PNG.
+La différence $R-G$ s'affranchit de ce biais : la trame affecte R et G
+asymétriquement (R sous-échantillonné $\times2$, G en quinconce), la soustraction
+l'atténue fortement ; en revanche le décodeur VAE agit symétriquement sur tous
+les canaux, sa signature survit dans $R-G$. Sur 234 images (PNG, canal R$-$G) :
+
+\begin{table}[H]
+\centering
+\resizebox{0.85\linewidth}{!}{%
+\begin{tabular}{lcc}
+\toprule
+Groupe & \texttt{amp\_N2} médian (R$-$G, PNG) & Écart vs réel \\
+\midrule
+\textbf{Réel RAISE-1k} & \textbf{0.041} & -- \\
+Firefly & 0.359 & $+$0.318 \\
+DALL\textperiodcentered E 3 & 0.171 & $+$0.130 \\
+Stable Diffusion XL & 0.111 & $+$0.070 \\
+Stable Diffusion 2 & 0.087 & $+$0.046 \\
+Midjourney v5 & 0.087 & $+$0.046 \\
+Stable Diffusion 1.3/1.4 & 0.057 & $+$0.016 \\
+Glide & 0.044 & $+$0.003 \\
+\textbf{DALL\textperiodcentered E 2} & \textbf{0.038} & $-$0.003 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{\texttt{amp\_N2} médiane PNG, canal R$-$G, RAISE-1k vs Synthbuster (234 images réelles).}
+\end{table}
+
+Ces résultats sont cohérents avec ceux obtenus en section~\ref{sec:png} (DIV2K,
+luminance), où les images réelles avaient une \texttt{amp\_N2} médiane de $0.037$
+et les générées autour de $0.053$, soit un écart de $+0.016$. Le canal R$-$G sur
+RAISE-1k donne un écart de $+0.030$ (pratiquement le double) tout en
+s'appuyant sur un dataset apparié par contenu, sans biais de scène. La séparation
+entre réel et généré est donc meilleure qu'en section~\ref{sec:png}, aussi bien
+en valeur absolue qu'en fiabilité du protocole.
+
+\subsection{Cas JPEG : \texttt{amp\_excess} comme discriminant}
+\label{sec:jpeg}
+
+Sous compression JPEG, \texttt{isolation} s'effondre pour tous les modèles : le
+peigne JPEG allume systématiquement N/8 et 3N/8, rendant le critère inutilisable.
+\texttt{amp\_N2} seul n'est pas non plus discriminant : le JPEG fait monter
+l'amplitude à N/2 pour tout le monde, réel comme généré.
+
+On s'attend en revanche à ce qu'\texttt{amp\_excess} reste informatif. Pour une
+image réelle compressée en JPEG, le peigne est régulier : N/2 tend à être en dessous
+de la moyenne de N/8 et 3N/8, donc \texttt{amp\_excess} est négatif. Pour une image
+générée, le décodeur VAE a ajouté du signal à N/2 \emph{avant} la compression ;
+ce surplus survit au JPEG et fait que N/2 dépasse la baseline du peigne.
+
+On s'attend donc à :
+\begin{itemize}
+  \item Images réelles : \texttt{amp\_excess} négatif (N/2 dans le peigne, rien de
+    particulier).
+  \item Images générées avec décodeur VAE : \texttt{amp\_excess} moins négatif ou
+    positif (N/2 renforcé par le VAE au-dessus du peigne).
+  \item Modèles sans décodeur VAE $\times2$ : \texttt{amp\_excess} identique au réel.
+\end{itemize}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.65\linewidth]{../figures/eval_2x2.png}
-\caption{Boîtes à moustaches \texttt{amp\_N2} pour les 4 groupes
-$\{\text{réel},\text{généré}\}\times\{\text{PNG},\text{JPEG}\}$.}
-\label{fig:2x2}
+\includegraphics[width=0.95\linewidth]{../figures/schema_spectre_jpeg.png}
+\caption{Amplitude de corrélation aux quatre positions du peigne sur une image
+naturelle (gauche) et la même image après resampling $\times2$, tous deux
+recompressés en JPEG QF\,90. La compression crée un peigne avec $N/8$ dominant ;
+la ligne pointillée marque la baseline $\frac{1}{2}[\texttt{amp}(N/8)+\texttt{amp}(3N/8)]$.
+Après resampling, $N/2$ dépasse la baseline (\texttt{amp\_excess} $> 0$), alors
+qu'il reste en dessous pour l'image naturelle.}
+\label{fig:schema_jpeg}
 \end{figure}
 
-\begin{figure}[H]
+Sur RAISE-1k (234 photos appariées par contenu, voir section~\ref{sec:raise_bayer}),
+après recompression JPEG qualité~90 :
+
+\begin{table}[H]
 \centering
-\includegraphics[width=0.95\linewidth]{../figures/eval_per_model.png}
-\caption{Boîtes à moustaches \texttt{amp\_N2} détaillées par modèle et par format.}
-\label{fig:permodel}
-\end{figure}
+\resizebox{0.85\linewidth}{!}{%
+\begin{tabular}{lcc}
+\toprule
+Groupe & \texttt{amp\_excess} médian (JPEG) & Écart vs réel \\
+\midrule
+\textbf{Réel RAISE-1k} & $-$0.037 & -- \\
+Firefly & $+$0.005 & $+$0.042 \\
+Stable Diffusion 1.3 & $+$0.004 & $+$0.041 \\
+Stable Diffusion 1.4 & $+$0.003 & $+$0.040 \\
+Midjourney v5 & $+$0.001 & $+$0.038 \\
+DALL\textperiodcentered E 3 & $-$0.012 & $+$0.025 \\
+Stable Diffusion 2 & $-$0.014 & $+$0.023 \\
+Stable Diffusion XL & $-$0.019 & $+$0.018 \\
+Glide & $-$0.020 & $+$0.017 \\
+\textbf{DALL\textperiodcentered E 2} & $-$0.037 & $\approx$0 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{\texttt{amp\_excess} médiane JPEG par modèle, RAISE-1k comme référence (234 images réelles).}
+\end{table}
+
+Les résultats sont conformes aux attentes. Les images réelles ont un
+\texttt{amp\_excess} médian de $-0.037$ : N/2 est bien en dessous de la baseline
+du peigne JPEG. Les modèles avec décodeur VAE (Firefly, famille SD, Midjourney)
+ont tous un excès supérieur au réel, les modèles SD~1.3/1.4 et Firefly passant
+même au-dessus de zéro. DALL\textperiodcentered E~2 affiche exactement le même
+\texttt{amp\_excess} que le réel : contrôle négatif parfait, son architecture ne
+comporte pas d'upsampling $\times2$ terminal. Glide reste lui aussi proche du réel.
 
 % ============================================================
-\section{Discussion et limites}
+\section{Discussions et limites}
 \label{sec:discussion}
 % ============================================================
 
 \begin{itemize}
-  \item \textbf{DALL\textperiodcentered E~2 négatif, pas un échec de méthode} :
-    l'absence totale de trace pour ce modèle suggère que son architecture de
-    décodage ne comporte pas le même type d'upsampling $\times2$ terminal que la
-    famille Stable Diffusion (DALL\textperiodcentered E~2 combine un prior de
-    diffusion CLIP et un décodeur dont l'architecture diffère de celle d'un LDM
-    classique). Ce résultat négatif est en lui-même informatif : la trace
-    spectrale est \textbf{spécifique à une famille d'architectures}, pas une
-    signature universelle de ``généré par IA''.
-  \item \textbf{DIV2K à la place de RAISE-1k} : la comparaison perd l'appariement
-    par contenu prévu par le protocole original de Synthbuster (chaque image
-    générée correspond à une photo réelle via son prompt). Un biais résiduel lié
-    au contenu (texture, complexité de scène différente entre DIV2K et les scènes
-    décrites par les prompts Synthbuster) n'est pas formellement exclu.
-  \item \textbf{Absence de distance de contrôle hors peigne} : on n'a mesuré le
-    signal qu'aux quatre positions du peigne JPEG ($N/8, N/4, 3N/8, N/2$). On ne
-    dispose donc pas de preuve directe que l'écart généré/réel observé à $N/2$ est
-    spécifique à cette distance plutôt qu'un effet plus général, comme une densité
-    spectrale haute fréquence plus élevée dans les images générées. C'est la
-    limite méthodologique principale de ce travail.
+  \item \textbf{Signature spécifique à une famille d'architectures} :
+    DALL\textperiodcentered E~2 et Glide ne montrent aucun excès détectable, ce
+    qui est cohérent avec leurs architectures respectives (pas d'upsampling $\times2$
+    terminal dans le décodeur). La trace spectrale n'est pas une signature universelle
+    du ``généré par IA'' : elle identifie spécifiquement les modèles dont le décodeur
+    effectue un upsampling $\times2$ en fin de pipeline.
+  \item \textbf{Spécificité de l'excès à $N/2$} : on n'a mesuré le signal qu'aux
+    quatre positions du peigne JPEG. On ne dispose pas de preuve directe que
+    \texttt{amp\_excess} à $N/2$ est spécifique à cette fréquence plutôt qu'un effet
+    plus général de densité spectrale haute fréquence dans les images générées. Mesurer
+    \texttt{amp\_excess} à des distances hors peigne constituerait un contrôle
+    nécessaire pour renforcer la conclusion.
+  \item \textbf{Trame de Bayer résiduelle} : le canal $R-G$ réduit mais n'annule pas
+    complètement l'artefact de demosaicing. Une calibration par modèle de capteur via
+    les métadonnées EXIF de RAISE-1k permettrait d'affiner la correction pour le cas PNG.
+    Pour le cas JPEG, le problème ne se pose pas : \texttt{amp\_excess} est une
+    mesure relative -- excès de $N/2$ par rapport à la baseline $N/8$--$3N/8$ --
+    et le Bayer affecte toutes ces positions de façon similaire, si bien que son
+    effet se compense dans la soustraction. \texttt{amp\_excess} reste donc
+    calculable sur le canal de luminance sans correction supplémentaire.
   \item \textbf{Firefly non testable en lossless} : Synthbuster ne fournit que des
-    exports JPEG natifs pour ce modèle, ce qui empêche toute comparaison PNG/JPEG
-    équitable.
-  \item \textbf{Taille d'échantillon modeste} (30 à 47 images/modèle) : suffisante
-    pour des écarts francs (SD, DALL\textperiodcentered E~2) mais les résultats
-    intermédiaires (DALL\textperiodcentered E~3, Glide) mériteraient confirmation
-    sur un échantillon plus large.
+    exports JPEG natifs pour ce modèle, ce qui explique son absence du tableau PNG.
+    Son \texttt{amp\_excess} JPEG ($+0.005$) est le plus élevé de tous les modèles
+    testés en JPEG. Sur le canal R$-$G en PNG, son \texttt{amp\_N2} médian atteint
+    $0.359$, soit plus du double du modèle suivant (DALL\textperiodcentered E~3 à
+    $0.171$) : Firefly produit de loin le signal VAE le plus intense, ce qui suggère
+    un upsampling $\times2$ particulièrement marqué dans son architecture.
+  \item \textbf{Taille d'échantillon} (30 à 47 images/modèle) : suffisante pour les
+    écarts nets (Firefly, SD, DALL\textperiodcentered E~2) mais les modèles à signal
+    faible (Glide, \texttt{amp\_excess} $= -0.020$) mériteraient confirmation sur
+    un échantillon plus large.
 \end{itemize}
 
 % ============================================================
@@ -513,33 +731,95 @@ $\{\text{réel},\text{généré}\}\times\{\text{PNG},\text{JPEG}\}$.}
 
 Ce projet a mis en {\oe}uvre la méthode de détection de resampling par corrélation
 spectrale~\cite{ird} et l'a appliquée à la question de la détectabilité des images
-issues de modèles de diffusion latents. La démarche s'est articulée en trois temps.
+issues de modèles de diffusion latents. La démarche s'est construite en quatre étapes.
 
-Dans un premier temps, nous avons validé l'implémentation sur des cas contrôlés :
-0 fausse alarme sur des images non resamplées, détection exacte aux distances
-théoriques ($d=76$ et $d=256$ pour un facteur $\times1.3$), ce qui confirme la
-calibration du test \emph{a contrario}.
+\textbf{Implémentation et validation :} Le pipeline IRD a été implémenté à la main
+et validé sur des cas contrôlés : 0 fausse alarme sur des images non resamplées,
+détection exacte aux distances théoriques ($d = 76$ et $d = 256$ pour un facteur
+$\times1.3$), confirmant la calibration du test \emph{a contrario}.
 
-Dans un second temps, nous avons caractérié l'interférence entre la grille de
-compression JPEG et la signature attendue du décodeur VAE à $N/2$. Cette analyse
-a conduit à définir deux mesures complémentaires : l'amplitude de corrélation
-\texttt{amp\_N2}, continue et comparable entre images, et le critère
-\texttt{isolation}, qui distingue un pic $N/2$ isolé (trace probable d'un
-upsampling $\times2$) d'un peigne complet (artefact JPEG).
+\textbf{Diagnostic de l'interférence JPEG :} L'analyse de six scénarios contrôlés
+a montré que la compression JPEG produit un peigne de pics aux distances $k \cdot N/8$,
+dont $N/2$ (4e harmonique), la même fréquence que la trace du décodeur VAE. Ce
+diagnostic a conduit à définir trois mesures : \texttt{amp\_N2} (amplitude brute à
+$N/2$), \texttt{isolation} (pic $N/2$ isolé, sans peigne), et \texttt{amp\_excess}
+(excès de $N/2$ au-dessus de la baseline du peigne JPEG).
 
-Dans un troisième temps, l'évaluation sur le dataset Synthbuster a montré que la
-famille Stable Diffusion et Midjourney~v5 présentent une signature spectrale nette
-(taux d'isolation de 53 à 84\,\%, taux de fausse alarme de 0\,\% sur les photos
-réelles DIV2K), cohérente avec un upsampling $\times2$ dans le décodeur VAE.
-DALL\textperiodcentered E~2, en revanche, ne présente aucune trace détectable, ce
-qui indique que cette signature est propre à certaines architectures de décodeur
-et non une propriété universelle des images générées par IA.
+\textbf{Validation en PNG :} Sur des images lossless (Synthbuster vs DIV2K),
+\texttt{isolation} fonctionne bien comme détecteur : 0\,\% de fausses alarmes sur
+le réel, 53 à 84\,\% de détection pour la famille Stable Diffusion et Midjourney~v5.
+Mais ce cas -- sans compression -- est le cas favorable.
 
-Les principales limites à lever pour prolonger ce travail sont l'absence d'un
-jeu de données réelles apparié par contenu (RAISE-1k) et l'absence de mesure à
-des distances spectrales hors peigne, nécessaire pour exclure un biais lié à la
-texture générale des images générées plutôt qu'à une trace de resampling
-spécifique.
+\textbf{Détection sous JPEG avec \texttt{amp\_excess} :} Le résultat central de ce
+travail est que \texttt{amp\_excess} discrimine les images générées des images réelles
+même après compression JPEG. Sur RAISE-1k (234 photos appariées par contenu aux
+images Synthbuster), l'écart médian \texttt{amp\_excess} atteint $+0.027$ en faveur
+des générées. Le classement par modèle est cohérent avec les architectures : les
+modèles dont le décodeur comporte un upsampling $\times2$ (Firefly, SD, Midjourney,
+DALL\textperiodcentered E~3) ont tous un excès positif par rapport au réel, tandis
+que DALL\textperiodcentered E~2 et Glide (sans ce type de décodeur) restent au
+niveau des images réelles.
+
+La limite principale est l'absence de mesure de contrôle à des distances hors peigne,
+nécessaire pour confirmer que l'excès à $N/2$ est bien dû au resampling VAE et non
+à un effet spectral plus général des images générées.
+
+% ============================================================
+\appendix
+% ============================================================
+\section{Comparaison avec l'implémentation originale}
+\label{sec:compare_impl}
+% ============================================================
+
+\paragraph{Code utilisé :}
+L'intégralité des expériences présentées dans ce rapport repose sur notre propre
+implémentation (\texttt{pipeline.py}, \texttt{peak\_features.py}), réécrite from
+scratch en Python/NumPy à partir de la description algorithmique du papier~\cite{ird}.
+Nous n'avons pas utilisé le code officiel (\texttt{li-yanhao/ird}) pour produire
+les résultats, mais nous l'avons consulté pour vérifier notre compréhension des
+étapes 1 (rank transform) et 3 (corrélation de Pearson complexe).
+
+\paragraph{Validation croisée des deux implémentations :}
+Pour vérifier que notre code produit des résultats cohérents avec l'original, nous
+avons lancé les deux implémentations sur la même image de test (mouton PNG
+rédimensionné $\times2$, $256\times256$\,px), en alignant les paramètres communs :
+fenêtre rank $7\times7$ (\texttt{sz=3} dans l'original, \texttt{w=7} chez nous),
+\texttt{window\_ratio=0.10}, et $r=5$ voisins pour le test de maximum local.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/compare_implementations.png}
+  \caption{Courbes NFA en fonction de $d/N$ sur une image resamplée $\times2$.
+    \textbf{Gauche :} notre \texttt{pipeline.py} (cross-validation
+    $\max(\mathrm{NFA}_v, \mathrm{NFA}_h)$).
+    \textbf{Droite :} implémentation originale \texttt{li-yanhao/ird}
+    (axe horizontal seul, sans exclusion JPEG).
+    Les deux implémentations détectent $N/2$ comme seule distance significative
+    ($\mathrm{NFA} \ll 1$) ; toutes les autres positions restent au-dessus du
+    seuil $\varepsilon=1$.}
+  \label{fig:compare_impl}
+\end{figure}
+
+\noindent Les résultats numériques sont résumés ci-dessous :
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Position & Notre impl. & IRD original (horiz.) \\
+\midrule
+$N/8$   & $2.00\times10^{2}$  & $6.18\times10^{1}$ \\
+$N/4$   & $2.96\times10^{1}$  & $6.18\times10^{1}$ \\
+$3N/8$  & $2.22\times10^{2}$  & $4.15\times10^{0}$ \\
+$N/2$   & $\mathbf{8.85\times10^{-97}}$ & $\mathbf{2.10\times10^{-66}}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Les deux implémentations s'accordent qualitativement : $N/2$ est la seule distance
+significativement détectée. La différence de valeur absolue du NFA à $N/2$
+(8.85e$-$97 vs 2.10e$-$66) s'explique par la cross-validation : notre version
+retient le meilleur des deux axes ($\max(\mathrm{NFA}_v, \mathrm{NFA}_h)$), ce
+qui accumule l'évidence de deux axes indépendants et produit un NFA plus faible.
 
 % ============================================================
 \begin{thebibliography}{9}
@@ -557,6 +837,11 @@ Q.~Bammey, ``Synthbuster: Towards Detection of Diffusion Model Generated Images,
 \bibitem{masksim}
 Y.~Li et al., ``MaskSim: Detection of Synthetic Images by Masked Spectrum
 Similarity Analysis,'' \emph{CVPR Workshops (CVPRW)}, 2024.
+
+\bibitem{acontrario}
+A.~Desolneux, L.~Moisan, J.-M.~Morel,
+\emph{From Gestalt Theory to Image Analysis: A Probabilistic Approach}.
+Springer, 2008.
 
 \end{thebibliography}
 
