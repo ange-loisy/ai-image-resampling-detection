@@ -1,17 +1,7 @@
-"""
-Validation de la pipeline IRD — contrôle négatif (zéro fausse alarme) + sensibilité.
-
-Objectif report : démontrer le "False Alarm Control" du papier.
-  - NEGATIF  : image NON resamplée  -> NFA >= 1 partout (aucune détection)
-  - POSITIF  : même image resamplée x1.3 (bicubic) -> drop NFA net à d predit
-
-4 cas : {bruit blanc, image naturelle} x {non-resamplé, resamplé}.
-Le bruit blanc est le test H0 rigoureux (résidu = bruit blanc par construction).
-L'image naturelle (crop, pas de resampling) teste le cas réaliste : la
-cross-validation doit tuer les faux positifs dus au contenu.
-
-Sortie : validation_controls.png + résumé console.
-"""
+# Validation IRD : controle de fausses alarmes (bruit blanc + image naturelle non
+# resamplees -> aucune detection) et sensibilite (resampling x1.3 -> distances d=76 et
+# 256 retrouvees). 4 cas {bruit blanc, naturelle} x {non-resample, resample}.
+# -> validation_controls.png
 import os
 import time
 import numpy as np

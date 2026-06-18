@@ -1,19 +1,6 @@
-"""
-Téléchargement des images RAISE-1k appariées aux images Synthbuster.
-
-Les noms de fichiers Synthbuster (ex: r000da54ft.png) sont directement
-les IDs RAISE-1k. Les TIFFs sont accessibles à :
-    http://193.205.194.113/RAISE/TIFF/<id>.TIF
-
-Ce script collecte tous les IDs uniques présents dans --genere,
-télécharge les TIFFs correspondants dans --out, en sautant les fichiers
-déjà présents (reprise possible).
-
-Usage :
-    python download_raise1k.py
-    python download_raise1k.py --genere dataset_eval/genere --out dataset_eval/raise1k
-    python download_raise1k.py --limit 50   # pour un test rapide
-"""
+# Telecharge les TIFF RAISE-1k apparies a Synthbuster : les noms de fichiers Synthbuster
+# sont les IDs RAISE, les TIFF sont sur http://193.205.194.113/RAISE/TIFF/<id>.TIF.
+# Reprend les telechargements deja faits. Ex: py scripts/download_raise1k.py --limit 50
 import argparse
 import os
 import time

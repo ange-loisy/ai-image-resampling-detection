@@ -1,18 +1,16 @@
-"""
-Génère figures/schema_spectre_png.png et figures/schema_spectre_jpeg.png
-à partir de cas contrôlés (une image naturelle + resize ×2 exact).
-
-Cas contrôlés :
-  PNG  -> (A) image naturelle brute | (B) image resizée ×2 (signature VAE pure)
-  JPEG -> (A) image naturelle + JPEG QF90 | (B) image ×2 + JPEG QF90
-"""
+# Genere figures/schema_spectre_png.png et schema_spectre_jpeg.png a partir de cas
+# controles (image naturelle vs resize x2, en PNG puis en JPEG QF90).
 import io
+import os
+import sys
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 
+# permet d'importer peak_features quand on lance `py scripts/...` depuis la racine
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from peak_features import image_features, center_crop
 
 SIZE    = 256
@@ -49,7 +47,7 @@ def get_amps(gray):
     }
 
 
-# ── cas contrôlés ─────────────────────────────────────────────────────────
+# cas contrôlés
 print("Chargement image de référence...")
 base = load_gray(MOUTON, crop=SIZE * 2)   # plus grand pour le resize ×2
 
@@ -70,7 +68,7 @@ for name, d in [("naturel PNG", nat_png), ("x2 PNG", vae_png),
     print(f"  {name:15s}  N/8={d['N8']:.4f}  N/4={d['N4']:.4f}  3N/8={d['3N8']:.4f}  N/2={d['N2']:.4f}")
 
 
-# ── figure PNG ────────────────────────────────────────────────────────────
+# figure PNG
 POSITIONS = ["N/8", "N/4", "3N/8", "N/2"]
 KEYS      = ["N8",  "N4",  "3N8",  "N2"]
 x = np.arange(len(POSITIONS))
@@ -109,7 +107,7 @@ plt.savefig("figures/schema_spectre_png.png", dpi=150, bbox_inches="tight")
 print("-> figures/schema_spectre_png.png")
 
 
-# ── figure JPEG ────────────────────────────────────────────────────────────
+# figure JPEG
 fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), sharey=True)
 fig.suptitle("Amplitudes de corrélation spectrales -- cas JPEG QF90 (image contrôlée)",
              fontsize=13, fontweight="bold")

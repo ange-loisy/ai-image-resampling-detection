@@ -1,26 +1,7 @@
-"""
-Batch runner PRIORITE 1 — plan 2x2 : {reel, genere} x {PNG, JPEG}.
-Compatible Synthbuster (Zenodo 10066460, genere lossless) + RAISE-1k (reel lossless).
-
-These : "le VAE des latent diffusion models laisse une trace a N/2".
-  - 1ere victoire (cas propre)   : genere-PNG vs reel-PNG  -> pic N/2 isole (VAE).
-  - vraie question (in the wild) : genere-JPEG vs reel-JPEG -> l'exces VAE survit-il
-                                   au peigne JPEG ? (comparaison d'amplitude amp_N2)
-
-Tu fournis SEULEMENT des sources lossless (RAISE en reel, Synthbuster en genere).
-Le script derive les variantes JPEG lui-meme (recompression QF) -> 4 categories :
-    reel/PNG   reel/JPEG   genere/PNG   genere/JPEG
-
-Structure attendue :
-    <genere>/<modele>/img.png   (sous-dossiers = modeles -> boxplot par modele)
-    <reel>/img.tif|png          (a plat ou en sous-dossiers)
-Format reel auto-detecte (PIL) ; une source deja JPEG ne sera pas re-compressee.
-Center-crop a --size (ne resample pas), --limit images par groupe.
-
-Exemples :
-    py batch_runner.py --genere synthbuster --reel raise1k --size 256 --limit 10
-    py batch_runner.py --jpeg only --jpeg-qf 90        # uniquement la comparaison JPEG
-"""
+# Evaluation 2x2 {reel, genere} x {PNG, JPEG} : amp_N2 par image -> CSV + boxplots.
+# Sources fournies en lossless, la variante JPEG est derivee par recompression.
+# Les sous-dossiers de --genere sont traites comme des modeles.
+# Ex: py batch_runner.py --genere synthbuster --reel raise1k --size 256 --limit 10
 import argparse
 import csv
 import io
@@ -204,7 +185,7 @@ def main():
         print(f"-> eval_per_model{tag}.png")
 
     print(f"\n{len(rows)} lignes en {time.perf_counter()-t0:.1f}s")
-    print("-> eval_features.csv + eval_2x2.png")
+    print(f"-> {csv_path} + figures/eval_2x2{tag}.png")
 
 
 if __name__ == "__main__":

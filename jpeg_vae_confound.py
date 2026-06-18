@@ -1,24 +1,6 @@
-"""
-Confound JPEG vs "signature VAE x2" : le pic a d/N=0.5 est-il discriminant ?
-
-Rappel : la grille JPEG 8x8 produit un PEIGNE de pics a d = k*N/8, k=1..7.
-  k=1 -> N/8 (0.125)   k=2 -> N/4 (0.25)   k=4 -> N/2 (0.5)
-Donc N/2 est l'harmonique 4 du JPEG. Le papier (etape 5) exclut justement
-tout k*N/8 comme faux positifs JPEG.
-
-Question : une image JPEG **non resamplee** fait-elle deja chuter le NFA a N/2 ?
-Si oui, "N/2 = VAE x2" est confondu avec "N/2 = harmonique JPEG".
-
-Cas testes sur une meme source naturelle propre (crop PNG, pas de resampling) :
-  A. clean PNG (ni resize ni JPEG)          -> reference
-  B. JPEG QF90, PAS de resize               -> peigne JPEG seul (incl. N/2 ?)
-  C. upsample x2 bicubic (PNG)              -> "VAE x2" propre : pic a N/2
-  D. upsample x2 + JPEG QF90                -> superposition des deux peignes
-  E. resize x1.3 -> JPEG  (ordre 1)         -> test ordre des operations
-  F. JPEG -> resize x1.3  (ordre 2)         -> test ordre des operations
-
-Sortie : jpeg_vae_confound.png + table NFA aux positions du peigne.
-"""
+# Confond JPEG vs trace VAE : la grille JPEG 8x8 fait un peigne a d = k*N/8, dont N/2
+# (k=4) = la distance d'un upsample x2. On teste 6 traitements (A-F, definis plus bas)
+# sur la meme image et on lit le NFA aux positions du peigne. -> jpeg_vae_confound.png
 import io
 import os
 import time

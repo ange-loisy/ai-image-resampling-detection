@@ -1,35 +1,32 @@
-"""
-Comparaison implémentation originale (li-yanhao/ird) vs notre implémentation
-sur une image de test : mouton PNG ×2 (resampling ×2 connu, signature N/2 attendue).
+# Compare notre pipeline au code officiel li-yanhao/ird sur une image test (mouton x2).
+# Parametres alignes : fenetre rank 7x7, window_ratio 0.10, r=5 voisins.
+# Annexe du rapport ; necessite un clone local de li-yanhao/ird (cf. IRD_REPO ci-dessous).
 
-Paramètres alignés pour une comparaison équitable :
-  - rank transform : fenêtre 7×7 (sz=3 dans l'original = fenêtre (2*3+1)² = 7×7)
-  - window_ratio   : 0.10 dans les deux cas
-  - r / nb_neighbor: 5 dans les deux cas
-
-Différences réelles (non alignées ici, documentées dans le rapport) :
-  - exclusion JPEG : nous = non / original = oui si is_jpeg=True
-  - cross-validation : nous = max(v,h) / original = erode + interpolation bicubique
-"""
-
+import os
 import sys
-import io
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 
-# ── notre implémentation ──────────────────────────────────────────────────────
-sys.path.insert(0, ".")
+# notre implémentation (lancer depuis la racine du projet)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from pipeline import detect as our_detect
 from peak_features import center_crop
 
-# ── implémentation originale ──────────────────────────────────────────────────
-sys.path.insert(0, "/Users/agshayn/Desktop/cours/2A/IMA/4IM06/Projet/ird")
-from src.ird import detect_resampling as ird_detect
+# implémentation originale li-yanhao/ird : adapter ce chemin vers votre clone local,
+# ou définir la variable d'environnement IRD_REPO
+IRD_REPO = os.environ.get("IRD_REPO", "/Users/agshayn/Desktop/cours/2A/IMA/4IM06/Projet/ird")
+sys.path.insert(0, IRD_REPO)
+try:
+    from src.ird import detect_resampling as ird_detect
+except ImportError:
+    raise SystemExit(
+        f"Code officiel IRD introuvable dans {IRD_REPO!r}. "
+        "Clonez https://github.com/li-yanhao/ird et indiquez son chemin via IRD_REPO."
+    )
 
-# ── image de test ─────────────────────────────────────────────────────────────
 MOUTON = "dataset/mouton_png.png"
 SIZE   = 256
 R      = 5
@@ -44,15 +41,11 @@ def make_test_image(path, size):
 img = make_test_image(MOUTON, SIZE)
 N = img.shape[0]
 
-# ─────────────────────────────────────────────────────────────────────────────
-# NOTRE IMPLÉMENTATION
-# ─────────────────────────────────────────────────────────────────────────────
+# notre implémentation
 print("Calcul notre implémentation (pipeline.py)...")
 scores, _, _, _, _ = our_detect(img, r=R, w=7)
 
-# ─────────────────────────────────────────────────────────────────────────────
-# IMPLÉMENTATION ORIGINALE  (direction horizontale, mêmes paramètres)
-# ─────────────────────────────────────────────────────────────────────────────
+# implémentation originale (axe horizontal, mêmes paramètres)
 print("Calcul implémentation originale IRD...")
 ird_nfa_arr = ird_detect(
     img.astype(np.float32),
@@ -66,9 +59,7 @@ ird_nfa_arr = ird_detect(
 )
 ird_scores = {d: float(ird_nfa_arr[d]) for d in range(1, len(ird_nfa_arr))}
 
-# ─────────────────────────────────────────────────────────────────────────────
-# RÉSUMÉ NUMÉRIQUE
-# ─────────────────────────────────────────────────────────────────────────────
+# résumé numérique
 print("\n=== NFA aux positions clés (mouton PNG ×2, N=256) ===")
 print(f"{'Pos':>6}  {'d':>4}  {'Notre impl (cross-val)':>22}  {'IRD original (horiz.)':>22}")
 for frac, name in [(0.125,'N/8'), (0.25,'N/4'), (0.375,'3N/8'), (0.5,'N/2')]:
@@ -77,9 +68,7 @@ for frac, name in [(0.125,'N/8'), (0.25,'N/4'), (0.375,'3N/8'), (0.5,'N/2')]:
     ird = ird_scores.get(d, float('nan'))
     print(f"{name:>6}  {d:>4}  {our:>22.3e}  {ird:>22.3e}")
 
-# ─────────────────────────────────────────────────────────────────────────────
-# FIGURE
-# ─────────────────────────────────────────────────────────────────────────────
+# figure
 KEY_FRACS = [(0.125,'N/8','#888'), (0.25,'N/4','#888'),
              (0.375,'3N/8','#888'), (0.5,'N/2','#c00000')]
 

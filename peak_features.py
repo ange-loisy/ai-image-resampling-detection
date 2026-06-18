@@ -1,27 +1,5 @@
-"""
-Feature extractor anti-confound pour la these "pic N/2 = VAE".
-
-Probleme : N/2 = 4*(N/8) est une harmonique du peigne JPEG. Le NFA brut a N/2
-ne suffit donc pas (une image JPEG non resamplee y fait deja un pic profond),
-et le NFA est en plus une significativite qui SATURE et depend de la taille.
-
-On extrait des features qui restent valides malgre le confound JPEG :
-
-  amp_N2        : amplitude de correlation BRUTE a N/2 (moyenne des |rho| sur les
-                  patches). Grandeur continue, non saturee -> bonne pour comparer
-                  des "intensites".
-  nfa_N2        : NFA a N/2 (significativite ; sature, size-dependent).
-  excess_lognfa : profondeur(N/2) au-dessus du peigne JPEG, en ordres de grandeur.
-                  baseline = moyenne log10(NFA) a N/8 et 3N/8 (pures harmoniques
-                  JPEG, hors puissances de 2 -> pas de VAE attendu la).
-                  > 0  => N/2 decroche au-dessus de ce que le JPEG seul produit.
-  amp_excess    : amp_N2 - moyenne(amp_N8, amp_3N8). Version amplitude de l'exces.
-  isolation     : N/2 significatif ALORS QUE N/8 et 3N/8 ne le sont pas
-                  => source periode-2 (VAE) sans peigne JPEG = cas le plus propre.
-
-Optimisation batch : on ne balaie PAS tous les d. On evalue uniquement aux
-positions du peigne {N/8, N/4, 3N/8, N/2}, donc cout ~ rank_transform seul.
-"""
+# Features aux positions du peigne JPEG {N/8, N/4, 3N/8, N/2} : amp_N2, amp_excess,
+# isolation. Sert a separer la trace VAE (a N/2) du peigne JPEG sans balayer tous les d.
 import math
 import os
 import numpy as np

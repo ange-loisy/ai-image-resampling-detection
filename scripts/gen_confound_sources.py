@@ -1,14 +1,16 @@
-"""
-Génère figures/confound_sources.png — les 6 versions de l'image source pour
-la section "ambiguïté JPEG / VAE", avec un zoom sur un patch de texture pour
-rendre les différences visuellement perceptibles.
-"""
+# Genere figures/confound_sources.png : les 6 versions de l'image source (zoom sur une
+# zone texturee) pour la section ambiguite JPEG/VAE.
 import io
+import os
+import sys
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
+
+# permet d'importer pipeline/peak_features quand on lance `py scripts/...` depuis la racine
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from peak_features import center_crop
 
 MOUTON  = "dataset/mouton_png.png"
