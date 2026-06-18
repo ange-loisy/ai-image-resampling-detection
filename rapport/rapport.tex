@@ -799,6 +799,32 @@ La limite principale est l'absence de mesure de contrôle à des distances hors 
 nécessaire pour confirmer que l'excès à $N/2$ est bien dû au resampling VAE et non
 à un effet spectral plus général des images générées.
 
+
+
+% ============================================================
+\begin{thebibliography}{9}
+
+\bibitem{ird}
+Y.~Li, Q.~Bammey, M.~Gardella, T.~Nikoukhah, R.~Grompone von Gioi, M.~Colom,
+J.-M.~Morel, ``Image Resampling Detection via Spectral Correlation with False
+Alarm Control.'' \emph{(venue/année à vérifier avant soumission finale, code
+officiel : \url{https://github.com/li-yanhao/ird})}.
+
+\bibitem{synthbuster}
+Q.~Bammey, ``Synthbuster: Towards Detection of Diffusion Model Generated Images,''
+\emph{(venue/année à vérifier avant soumission finale)}.
+
+\bibitem{masksim}
+Y.~Li et al., ``MaskSim: Detection of Synthetic Images by Masked Spectrum
+Similarity Analysis,'' \emph{CVPR Workshops (CVPRW)}, 2024.
+
+\bibitem{acontrario}
+A.~Desolneux, L.~Moisan, J.-M.~Morel,
+\emph{From Gestalt Theory to Image Analysis: A Probabilistic Approach}.
+Springer, 2008.
+
+\end{thebibliography}
+\newpage
 % ============================================================
 \appendix
 % ============================================================
@@ -855,29 +881,4 @@ significativement détectée. La différence de valeur absolue du NFA à $N/2$
 (8.85e$-$97 vs 2.10e$-$66) s'explique par la cross-validation : notre version
 retient le meilleur des deux axes ($\max(\mathrm{NFA}_v, \mathrm{NFA}_h)$), ce
 qui accumule l'évidence de deux axes indépendants et produit un NFA plus faible.
-
-% ============================================================
-\begin{thebibliography}{9}
-
-\bibitem{ird}
-Y.~Li, Q.~Bammey, M.~Gardella, T.~Nikoukhah, R.~Grompone von Gioi, M.~Colom,
-J.-M.~Morel, ``Image Resampling Detection via Spectral Correlation with False
-Alarm Control.'' \emph{(venue/année à vérifier avant soumission finale, code
-officiel : \url{https://github.com/li-yanhao/ird})}.
-
-\bibitem{synthbuster}
-Q.~Bammey, ``Synthbuster: Towards Detection of Diffusion Model Generated Images,''
-\emph{(venue/année à vérifier avant soumission finale)}.
-
-\bibitem{masksim}
-Y.~Li et al., ``MaskSim: Detection of Synthetic Images by Masked Spectrum
-Similarity Analysis,'' \emph{CVPR Workshops (CVPRW)}, 2024.
-
-\bibitem{acontrario}
-A.~Desolneux, L.~Moisan, J.-M.~Morel,
-\emph{From Gestalt Theory to Image Analysis: A Probabilistic Approach}.
-Springer, 2008.
-
-\end{thebibliography}
-
 \end{document}
