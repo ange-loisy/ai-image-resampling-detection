@@ -1,40 +1,39 @@
-# Détection de resampling (IRD) et trace spectrale des décodeurs VAE
+# Resampling detection (IRD) and the spectral trace of VAE decoders
 
-Projet APM_4IM06 (Modèles génératifs). Implémentation du papier "Image Resampling
+APM_4IM06 project (generative models). Implementation of the paper "Image Resampling
 Detection via Spectral Correlation with False Alarm Control" (Li, Bammey et al.),
-étendue à la détection de la trace laissée à la fréquence N/2 par le décodeur VAE des
-modèles de diffusion latents.
+extended to detecting the trace left at frequency N/2 by the VAE decoder of latent
+diffusion models.
 
-## Fichiers
+## Files
 
-    pipeline.py             détecteur IRD : rank transform, DFT, corrélation de patches
-                            décalés, NFA (a contrario), validation croisée
-    peak_features.py        features aux positions du peigne JPEG (amp_N2, amp_excess,
+    pipeline.py             IRD detector: rank transform, DFT, correlation of shifted
+                            patches, NFA (a contrario), cross-validation
+    peak_features.py        features at the JPEG comb positions (amp_N2, amp_excess,
                             isolation)
-    validation_controls.py  contrôle de fausses alarmes + sensibilité (resampling ×1.3)
-    jpeg_vae_confound.py    confond entre le peigne JPEG et la trace VAE à N/2
-    batch_runner.py         évaluation 2×2 {réel, généré} × {PNG, JPEG} sur un dataset
-    scripts/                génération des figures, comparaison au code officiel,
-                            téléchargement de RAISE-1k
-    dataset/mouton_png.png  image de test des scripts contrôlés
-    figures/                sorties .png
+    validation_controls.py  false-alarm control and sensitivity (resampling ×1.3)
+    jpeg_vae_confound.py    confound between the JPEG comb and the VAE trace at N/2
+    batch_runner.py         2×2 evaluation {real, generated} × {PNG, JPEG} on a dataset
+    scripts/                figure generation, comparison with the official code,
+                            RAISE-1k download
+    dataset/mouton_png.png  test image for the controlled scripts
+    figures/                .png outputs
 
-## Utilisation
+## Usage
 
-Les scripts se lancent depuis la racine du projet (les chemins dataset/ et figures/
-sont relatifs) :
+Run the scripts from the project root (the dataset/ and figures/ paths are relative):
 
     py validation_controls.py
     py jpeg_vae_confound.py
     py peak_features.py
 
-Dépendances : numpy, scipy, matplotlib, pillow.
+Dependencies: numpy, scipy, matplotlib, pillow.
 
-## Données
+## Data
 
-Les expériences reproductibles ici n'utilisent que du bruit blanc (généré dans le code)
-et l'image dataset/mouton_png.png. L'évaluation à grande échelle (batch_runner.py)
-attend des images dans dataset_eval/reel et dataset_eval/genere (RAISE-1k et
-Synthbuster, non inclus) ; scripts/download_raise1k.py récupère la partie réelle.
-scripts/compare_implementations.py nécessite en plus un clone local du dépôt
-li-yanhao/ird, dont le chemin se règle via la variable d'environnement IRD_REPO.
+The reproducible experiments here only use white noise (generated in the code) and the
+image dataset/mouton_png.png. The large-scale evaluation (batch_runner.py) expects images
+in dataset_eval/reel and dataset_eval/genere (RAISE-1k and Synthbuster, not included);
+scripts/download_raise1k.py fetches the real part. scripts/compare_implementations.py also
+needs a local clone of the li-yanhao/ird repository, whose path is set with the IRD_REPO
+environment variable.
